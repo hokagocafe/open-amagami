@@ -638,21 +638,24 @@ void install_natives(VM& vm) {
     for (const char* cname : {"True", "False"}) {
         auto truth = [](const Value& v) { return v.tag == Tag::True; };
         (void)truth;
+        // FIDELITY: read 0x8106F07C (the registration), 0x8106EFC2 (answers the receiver), 0x8106EFC6 (the argument): `&` and
+        // `&&` answer the argument on True and the receiver on False, `|` and `||` the other way round, whatever the
+        // argument's class. The English patch's TextWindow.waitOX computes `checkTap | buttons` and compares it with 0.
         reg(cname, "&&", 1, NATIVE {
             UNUSED;
-            return Value::boolean(r.tag == Tag::True && a[0].tag == Tag::True);
+            return r.tag == Tag::True ? a[0] : r;
         });
         reg(cname, "||", 1, NATIVE {
             UNUSED;
-            return Value::boolean(r.tag == Tag::True || a[0].tag == Tag::True);
+            return r.tag == Tag::True ? r : a[0];
         });
         reg(cname, "&", 1, NATIVE {
             UNUSED;
-            return Value::boolean(r.tag == Tag::True && a[0].tag == Tag::True);
+            return r.tag == Tag::True ? a[0] : r;
         });
         reg(cname, "|", 1, NATIVE {
             UNUSED;
-            return Value::boolean(r.tag == Tag::True || a[0].tag == Tag::True);
+            return r.tag == Tag::True ? r : a[0];
         });
         reg(cname, "^", 1, NATIVE {
             UNUSED;
