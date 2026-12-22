@@ -143,9 +143,9 @@ takes `--yes`, `--no`, `--import` or `--in-place` for it.
 **Can I have the launcher dark?** It follows the system's light or dark setting; **General → Window colours** forces light or dark.
 
 **How do I play on Linux?** Unpack `open-amagami-linux-x64.zip` and run `./amagami` in its folder (it carries its own SDL3). The
-steps are the same as on Windows, with `amagami` for `amagami.exe`. Saves, settings and the game copy go to
-`~/.local/share/open-amagami` (or `$XDG_DATA_HOME/open-amagami`); a `portable.txt` beside the program keeps them in
-`portable-data` instead. The shortcut it makes is an `Amagami.desktop` file. The update check and the download use the
+steps are the same as on Windows, with `amagami` for `amagami.exe`. Saves, settings and the game copy stay in `portable-data` beside the
+program, as on Windows; v0.4.0 kept them in `~/.local/share/open-amagami`, and the first start of a later version copies them
+over and asks whether to delete the old folder. The shortcut it makes is an `Amagami.desktop` file. The update check and the download use the
 system's `curl`. The text window (an option in the launcher) needs a Japanese font: Noto Sans CJK, which most distributions
 package (`noto-fonts-cjk`, `fonts-noto-cjk` or `google-noto-sans-cjk-fonts`); `AMG_TEXTWIN_FONT=FILE` names another one.
 

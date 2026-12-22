@@ -43,21 +43,15 @@ namespace {
 
 bool g_user_folder = false;
 
-// Everything beside the program on Windows (D-048). Off Windows, the playable program (use_user_folder) keeps it in the
-// freedesktop data folder, $XDG_DATA_HOME/open-amagami (~/.local/share/open-amagami), unless a portable.txt beside the program
-// asks for portable-data/ there; the tools keep their relative names.
+// Everything beside the program (D-048), on every system: portable-data/ next to the executable. Off Windows only the playable
+// program (use_user_folder) does so; the tools keep their relative names. v0.4.0 kept the Linux data in the freedesktop folder
+// ($XDG_DATA_HOME/open-amagami); legacy_dir(true) names it so that the first start copies it here.
 std::string base() {
     const std::string dir = exe_dir();
 #ifdef _WIN32
     if (!dir.empty()) return join(dir, "portable-data");
 #else
-    if (g_user_folder) {
-        std::error_code ec;
-        if (!dir.empty() && std::filesystem::exists(dir + "/portable.txt", ec)) return join(dir, "portable-data");
-        const std::string data = env("XDG_DATA_HOME"), home = env("HOME");
-        if (!data.empty()) return data + "/open-amagami";
-        if (!home.empty()) return home + "/.local/share/open-amagami";
-    }
+    if (g_user_folder && !dir.empty()) return join(dir, "portable-data");
 #endif
     return "";
 }
@@ -70,6 +64,12 @@ std::string legacy_dir(bool roaming) {
 #ifdef _WIN32
     const std::string root = env(roaming ? "APPDATA" : "LOCALAPPDATA");
     if (!root.empty()) return root + "/open-amagami";
+#else
+    if (roaming) {  // v0.4.0 on Linux: settings, saves and the game copy all in one folder
+        const std::string data = env("XDG_DATA_HOME"), home = env("HOME");
+        if (!data.empty()) return data + "/open-amagami";
+        if (!home.empty()) return home + "/.local/share/open-amagami";
+    }
 #endif
     (void)roaming;
     return "";

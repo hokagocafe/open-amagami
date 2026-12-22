@@ -1118,14 +1118,9 @@ int main(int argc, char** argv) {
     if (value_after("--root").empty() && value_after("--save-dir").empty()) {
         const std::string blocked = launcher::unwritable_data_folder();
         if (!blocked.empty()) {
-            // Portable (Windows, or a portable.txt): the folder is the program's own. Otherwise the freedesktop data folder (paths.cpp).
-            const bool portable = blocked.size() >= 13 && blocked.compare(blocked.size() - 13, 13, "portable-data") == 0;
-            if (portable)
-                dialog::show(ui::fmt("The program cannot write in its own folder:\n{0}\n\nYour settings and saves would be lost. Move the program folder somewhere you can write to (for example Documents or the Desktop) and start it again.", {blocked}),
-                             Buttons::Ok, Icon::Warning);
-            else
-                dialog::show(ui::fmt("The program cannot write in its data folder:\n{0}\n\nYour settings and saves would be lost. Check that this folder can be written to (its owner and permissions), or put an empty file named portable.txt next to the program to keep everything beside it, and start it again.", {blocked}),
-                             Buttons::Ok, Icon::Warning);
+            // Everything is beside the program on every system (D-048), so the cure is to move the program's folder.
+            dialog::show(ui::fmt("The program cannot write in its own folder:\n{0}\n\nYour settings and saves would be lost. Move the program folder somewhere you can write to (for example Documents or the Desktop) and start it again.", {blocked}),
+                         Buttons::Ok, Icon::Warning);
             return by_command ? 1 : 0;
         }
     }

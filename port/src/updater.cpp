@@ -177,7 +177,7 @@ std::string inside_name(const std::string& name) {
         if (part == ".." || part == ".") return "";
         at = end + 1;
     }
-    if (rel == "portable.txt" || rel.rfind("portable-data/", 0) == 0) return "";  // the player's own
+    if (rel.rfind("portable-data/", 0) == 0) return "";  // the player's own
     return rel;
 }
 

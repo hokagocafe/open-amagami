@@ -49,8 +49,8 @@ CONTROLS
   The window opens at 80 % of your screen and remembers its size and place.
 
 SAVES AND UPDATES
-  Saves, settings and the game copy: the "portable-data" folder next to amagami.exe
-  (on Linux: ~/.local/share/open-amagami; Game files tab, "Open saves folder"). Keep the program in a folder you can write to.
+  Saves, settings and the game copy: the "portable-data" folder next to the program, on Windows
+  and Linux alike (Game files tab, "Open saves folder"). Keep the program in a folder you can write to.
   If you used an earlier version, the first start copies your data from the old folders
   and asks whether to delete them.
   The launcher says when a new version is out ("Get the new version"): press it and

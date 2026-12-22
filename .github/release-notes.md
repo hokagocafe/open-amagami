@@ -5,9 +5,13 @@
 
 Both are in *Assets* below. You need **your own copy** of *Amagami ebKore+* for PS Vita (`PCSG00291`), decrypted: the game's folder or a Vita3K install, Japanese or with the English fan translation v1.1. Nothing of the game is in these downloads.
 
-## What's new
+## What's new in v0.4.1
 
-- **Linux.** The program now runs natively on Linux too. Saves, settings and the game copy live in `~/.local/share/open-amagami`.
+- **Linux is portable too.** Saves, settings and the game copy now stay in `portable-data` beside the program, as on Windows. If you ran v0.4.0, the first start copies everything from `~/.local/share/open-amagami` and asks whether to delete that folder.
+
+## New in v0.4
+
+- **Linux.** The program now runs natively on Linux too.
 - One program on both systems, drawn with OpenGL through SDL3. The older Windows launcher and the Direct3D drawing are gone; the SDL launcher does everything they did, including rebinding keys and pad buttons in the **Controls** tab.
 - Debug information (**F3**) is drawn over the picture instead of in the window title.
 - **Text window** (launcher, General tab): a second window with the text on screen as plain text, to copy or look up a word (**Ctrl+L** opens jisho.org). Options > *Show history* adds the lines read so far, each with its voice to play again, and a search box.

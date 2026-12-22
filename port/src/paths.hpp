@@ -20,6 +20,6 @@ std::string config_file();  // config.ini
 std::string save_dir();
 std::string game_dir();     // the imported copy of the game
 std::string log_dir();
-std::string legacy_dir(bool roaming);  // %APPDATA%\open-amagami (roaming) or %LOCALAPPDATA%\open-amagami; "" off Windows
+std::string legacy_dir(bool roaming);  // %APPDATA%\open-amagami (roaming) or %LOCALAPPDATA%\open-amagami; on Linux v0.4.0's ~/.local/share/open-amagami (roaming) or ""
 
 }  // namespace amg::paths

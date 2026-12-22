@@ -32,7 +32,7 @@ Confirmed by running it:
 
 - The launcher's General tab, **Text window**: On (`textwin=on` in `config.ini`; `amagami settings set textwin on` from a terminal). The row is launcher-only (`ProjectSpec::launcher_only_keys`): it is left out when F8 opens the launcher's window over the running game (`in_game`), because the window is made at the game's start. `AMG_TEXT_WINDOW=1` turns it on for one run.
 - Off, nothing is made: no window, no tracker; the only cost is the `char_code` field in each draw item.
-- A playing folder (`tools/build.sh linux --copy DIR`) gets `amagami`, `libSDL3.so.0` and the folders; with `portable.txt` it keeps using its `portable-data`. A remembered game folder that is not on this system (a `C:\` path read on Linux) falls back to the program's own copy in `portable-data/game`, so one folder serves the Windows and the Linux program.
+- A playing folder (`tools/build.sh linux --copy DIR`) gets `amagami`, `libSDL3.so.0` and the folders; it keeps its data in its own `portable-data` (since v0.4.1 on Linux too). A remembered game folder that is not on this system (a `C:\` path read on Linux) falls back to the program's own copy in `portable-data/game`, so one folder serves the Windows and the Linux program.
 
 ## What to try by hand
 

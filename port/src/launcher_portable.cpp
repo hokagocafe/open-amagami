@@ -34,7 +34,7 @@ std::string unwritable_data_folder() {
 }
 
 // First start beside the program (D-048): when earlier versions left settings, saves or the imported game in the old
-// %APPDATA% / %LOCALAPPDATA% folders and this folder has no settings yet, everything is copied here (always: the player
+// %APPDATA% / %LOCALAPPDATA% folders (on Linux, v0.4.0's ~/.local/share/open-amagami) and this folder has no settings yet, everything is copied here (always: the player
 // decided so), and then the player is asked whether the old folders should be deleted. They are deleted only on a Yes, only
 // when every copy worked, and only folders named open-amagami. Done once: the new settings file marks it.
 void offer_legacy_migration(const std::function<void(const std::string&, const std::string&)>& write_setting) {
@@ -44,12 +44,12 @@ void offer_legacy_migration(const std::function<void(const std::string&, const s
     if (cfg.empty() || fs::exists(fs::u8path(cfg), ec)) return;
     const fs::path roam = fs::u8path(amg::paths::legacy_dir(true)), local = fs::u8path(amg::paths::legacy_dir(false));
     const fs::path old_cfg = fs::exists(roam / "config.ini", ec) ? roam / "config.ini" : roam / "config.txt";
-    const fs::path old_game = local / "game";
+    const fs::path old_game = local.empty() ? roam / "game" : local / "game";  // Linux kept the game copy with the rest
     const bool has_roam = !roam.empty() && fs::is_directory(roam, ec), has_local = !local.empty() && fs::is_directory(local, ec);
     if (!has_roam && !has_local) return;
     const fs::path base = fs::u8path(cfg).parent_path();
     dialog::show(ui::fmt("Earlier versions kept your settings, saves and game copy in other folders of this computer:\n{0}\n{1}\n\nThey are being copied next to this program now. It can take a minute; press OK to begin.",
-                {roam.u8string(), local.u8string()}), dialog::Buttons::Ok, dialog::Icon::Info);
+                {roam.u8string(), has_local ? local.u8string() : std::string()}), dialog::Buttons::Ok, dialog::Icon::Info);
     std::string failed;
     auto copy_all = [&](const fs::path& from) {  // every entry of the old folder except the settings file, which is rewritten below
         std::error_code e;
@@ -89,7 +89,7 @@ void offer_legacy_migration(const std::function<void(const std::string&, const s
     }
     auto deletable = [](const fs::path& p) { return !p.empty() && p.filename() == "open-amagami"; };
     if (dialog::show(ui::fmt("Everything was copied.\n\nDelete the old folders now?\n{0}\n{1}\n\nThe copy next to this program is the one used from now on.",
-                    {roam.u8string(), local.u8string()}), dialog::Buttons::YesNo, dialog::Icon::Question, true) == dialog::Reply::Yes) {
+                    {roam.u8string(), has_local ? local.u8string() : std::string()}), dialog::Buttons::YesNo, dialog::Icon::Question, true) == dialog::Reply::Yes) {
         std::error_code e;
         if (deletable(roam)) fs::remove_all(roam, e);
         if (deletable(local)) fs::remove_all(local, e);
