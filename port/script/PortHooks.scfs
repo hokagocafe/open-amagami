@@ -10,12 +10,21 @@ const symbol "field"
 const symbol "setField"
 const symbol "destruct"
 const symbol "scriptMain"
+const symbol "devMenu"
+const symbol "devLabel"
+const symbol "armDebug"
 const float 0x41b00000 ; 22.0
+const float 0x41a00000 ; 20.0
 ; Called by the game's MainMenu, patched in memory by the VM (VM::patch_main_menu, docs/technical/input.md).
-; makeMenu, before the menu is made: one more entry, command 8, after the game's own. Its picture is a placeholder
-; (the "Settings" stroke) until mainMenu puts the port's entry in its place.
-classmethod "mainItems" args=2 locals=4 {
-    loc0 = Array.new(arg1.length() + 1);
+; makeMenu, before the menu is made: one more entry, command 8, after the game's own, and command 9, the developer menu,
+; when the port's "Developer menu" row is on. Their picture is a placeholder (the "Settings" stroke) until mainMenu puts
+; the port's entries in its place.
+classmethod "mainItems" args=2 locals=5 {
+    loc4 = 1;
+    if (PortSettings.devMenu()) {
+        loc4 = 2;
+    }
+    loc0 = Array.new(arg1.length() + loc4);
     loc1 = 0;
     while (loc1 < arg1.length()) {
         loc0[loc1] = arg1[loc1];
@@ -23,26 +32,45 @@ classmethod "mainItems" args=2 locals=4 {
     }
     loc0[loc1] = [42, 3];
     arg0.put(8);
+    if (loc4 == 2) {
+        loc0[loc1 + 1] = [42, 3];
+        arg0.put(9);
+    }
     return loc0;
 }
-; makeMenu, after: the last entry becomes the port's (a stroke and a label in the layer's language). Past eight entries
+; makeMenu, after: the last entries become the port's (a stroke and a label in the layer's language). Past eight entries
 ; (every extra unlocked) the pitch shrinks so that the last one stays on the screen.
-classmethod "mainMenu" args=1 locals=3 {
+classmethod "mainMenu" args=1 locals=4 {
     loc0 = PortSettings.field(arg0, "icon");
     if (loc0 == nil) {
         return;
     }
     loc1 = loc0.length() - 1;
+    if (PortSettings.devMenu()) {
+        loc0[loc1].destruct();
+        loc0[loc1] = PortMenuEntry.new(PortSettings.devLabel());
+        loc1 = loc1 - 1;
+    }
     loc0[loc1].destruct();
     loc0[loc1] = PortMenuEntry.new();
     if (loc0.length() > 8) {
         PortSettings.setField(arg0, "pitchY", 22.0f);
     }
+    if (loc0.length() > 9) {
+        PortSettings.setField(arg0, "pitchY", 20.0f);
+    }
 }
 ; scriptMain, when an entry is confirmed: the port's screen for command 8, with scriptMain's "Option" and "Main menu"
-; headers (nil when the patch did not find them); the game's own commands go on as before.
+; headers (nil when the patch did not find them). Command 9 arms the developer menu and goes on as New game (command 0):
+; the name entry, then the prologue's map, which answers the menu (PortSettings.armDebug). The answer is the command the game's
+; own menu goes on with.
 classmethod "mainSelect" args=4 locals=0 {
     if (arg0 == 8) {
         PortMain.new().scriptMain(arg1, arg2, arg3);
     }
+    PortSettings.armDebug(arg0 == 9);
+    if (arg0 == 9) {
+        return 0;
+    }
+    return arg0;
 }

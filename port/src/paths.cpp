@@ -41,16 +41,30 @@ std::string exe_dir() {
 
 namespace {
 
-// Everything beside the program (D-048); off Windows nothing, so the callers keep their relative names.
+bool g_user_folder = false;
+
+// Everything beside the program on Windows (D-048). Off Windows, the playable program (use_user_folder) keeps it in the
+// freedesktop data folder, $XDG_DATA_HOME/open-amagami (~/.local/share/open-amagami), unless a portable.txt beside the program
+// asks for portable-data/ there; the tools keep their relative names.
 std::string base() {
-#ifdef _WIN32
     const std::string dir = exe_dir();
+#ifdef _WIN32
     if (!dir.empty()) return join(dir, "portable-data");
+#else
+    if (g_user_folder) {
+        std::error_code ec;
+        if (!dir.empty() && std::filesystem::exists(dir + "/portable.txt", ec)) return join(dir, "portable-data");
+        const std::string data = env("XDG_DATA_HOME"), home = env("HOME");
+        if (!data.empty()) return data + "/open-amagami";
+        if (!home.empty()) return home + "/.local/share/open-amagami";
+    }
 #endif
     return "";
 }
 
 }  // namespace
+
+void use_user_folder() { g_user_folder = true; }
 
 std::string legacy_dir(bool roaming) {
 #ifdef _WIN32

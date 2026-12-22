@@ -3,7 +3,7 @@
 Usage:
   python -m hokago scf_src dec    <file.scf> [out.scfs]
   python -m hokago scf_src enc    <in.scfs> <out.scf>
-  python -m hokago scf_src dec-all <out_dir>        (every class, into <out_dir>/image and /scenario)
+  python -m hokago scf_src dec-all <out_dir> [IMG SCENARIO]  (every class, into <out_dir>/image and /scenario; default the PS2 files)
   python -m hokago scf_src verify <SCENARIO.ARC | AMAGAMI.IMG>   (round trip of every class)
 
 A method that cannot be expressed as structured code (or whose structured form
@@ -1137,8 +1137,11 @@ def main():
             sys.stdout.write(text)
         print(f"// {ok} of {total} methods structured", file=sys.stderr)
     elif cmd == "dec-all":
-        # Decompile every class of the game into <out>/image and <out>/scenario.
+        # Decompile every class of the game into <out>/image and <out>/scenario: dec-all OUT [IMAGE SCENARIO], where the
+        # scenario is an ARC (PS2) or the PS Vita release's SCENARIO.CPK.
         sources = {"image": "extracted/AMAGAMI.IMG", "scenario": "extracted/SCENARIO.ARC"}
+        if len(sys.argv) > 4:
+            sources = {"image": sys.argv[3], "scenario": sys.argv[4]}
         classes = build_classes(list(sources.values()))
         for folder, source in sources.items():
             os.makedirs(os.path.join(path, folder), exist_ok=True)

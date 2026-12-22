@@ -174,7 +174,7 @@ There are 252 runs of three or more code pointers, with 4,743 pointers and 1,292
 
 ## Matching a function, step by step (2026-10-15)
 
-Inside WSL, from the repository root:
+On Linux, from the repository root:
 
 ```sh
 python3 tools/progress.py --csv build/functions.csv   # once, after make setup

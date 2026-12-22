@@ -114,9 +114,7 @@ struct DrawItem {
     bool text = false;  // a character of text: lines of one block are grouped across their line gap
     bool content = false;  // a background, event picture, gallery/extras picture or character: never shrunk as interface
     int64_t uid = 0;      // the screen object it comes from (a Sprite's handle): the mouse finds a menu's entries by it
-#ifdef AMG_PERSONAL
-    int32_t char_code = -1;  // personal build only (docs/technical/personal.md): the Shift-JIS code of a text character, -1 for anything else
-#endif
+    int32_t char_code = -1;  // for the text window (textwin/): the Shift-JIS code of a text character, -1 for anything else
 };
 
 struct Scene {
@@ -189,6 +187,7 @@ struct Graphics {
     // Lip sync: the mouth level (0 closed .. 2 open) of a speaker's playing voice line, or -1. Set by
     // whoever owns the audio engine; unset (headless, no sound) leaves the setMouth phases alone.
     std::function<int(int)> mouth_level;
+    std::function<void()> lip_step;  // once per game frame, before the objects step (the Vita's 0x81007188 after the script pass)
     // The picture to show in place of the button glyph in slot `slot` (1 cross, 2 circle, 3 triangle, 4 square, 5 d-pad,
     // 6 L, 7 R, 8 the small Start/Select glyph), or null for the game's own. Set by the front end; asked every time the scene is built, so a change of
     // controller shows at once (docs/technical/input.md).

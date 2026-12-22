@@ -30,6 +30,11 @@ int pitch();
 // the rows of each tab. Rows are numbered as the table of all_rows(); every text is in the game's encoding and the
 // language of its layer.
 std::string menu_label();
+std::string dev_label();       // the developer menu's entry (B-8)
+bool is_on(const char* key);   // an off/on row is on ("devmenu", "gamedebug")
+std::string game_label(const char* en, const char* ja);  // a text of the port's in the layer's language
+std::string game_ascii(const std::string& text);         // ASCII in the game's text (full-width letters)
+bool game_debug();             // the game's own debug flag is forced on (the "gamedebug" row, or AMG_GAME_DEBUG; B-8c)
 int tabs();
 std::string tab_title(int tab);
 int tab_rows(int tab);

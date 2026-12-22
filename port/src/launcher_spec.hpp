@@ -31,6 +31,8 @@ struct ProjectSpec {
     std::function<std::vector<SettingRow>()> rows;
     std::function<void(const std::string& key, const std::string& value)> set_row;
     std::vector<std::string> general_keys, display_keys, controls_keys;
+    std::vector<std::string> launcher_only_keys;  // rows left out when the window is the in-game options (in_game)
+    bool in_game = false;                         // the launcher's window opened over the running game (F8)
     // The named variants of the data (Amagami's language layers) as one row, for the folder `root`; written as the setting `variant_key`.
     std::function<SettingRow(const std::string& root)> variants;
     std::string variant_key = "lang";
@@ -65,9 +67,9 @@ struct ProjectSpec {
         std::wstring page;                                       // the download page, opened when the install fails
     } updates;
 
-    // --- Windows the project provides (they depend on its input module): the controls and the pad mapping. The arguments are the
-    // backend's native handles (a window and an instance) as opaque pointers.
-    std::function<void(void* parent, void* instance)> show_controls, show_pad_mapping;
+    // --- The project's controls (keys and pad buttons): it draws them its controls (keys and pad buttons) inside the Controls tab with Dear ImGui,
+    // `scale` being the window's (launcher_sdl.cpp calls it within the tab).
+    std::function<void(float scale)> draw_controls;
 };
 
 // The old name of the interface, kept for the code that still uses it.

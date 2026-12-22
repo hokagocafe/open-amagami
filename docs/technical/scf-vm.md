@@ -55,6 +55,8 @@ The arithmetic and comparison instructions work directly on two integers. In eve
 
 The names come from the native methods the engine registers on `Integer`, `Float`, `Boolean` and the collections. `div` and `mod` truncate toward zero, and division by zero raises an error.
 
+**Booleans answer an operand, not a boolean (confirmed 2026-12-12, Vita eboot).** The registration at `0x8106F07C` gives `True` and `False` two shared natives: `0x8106EFC2` answers the receiver and `0x8106EFC6` the argument, whatever its class. So `true & x` and `true && x` are `x`, `false & x` and `false && x` are `false`, `true | x` and `true || x` are `true`, and `false | x` and `false || x` are `x`. The English patch depends on it: its `TextWindow.waitOX` computes `checkTap | buttons` and compares the result with the integer 0, so a port that answered `false` for `false | 0` took every frame as a press.
+
 ## Strings (confirmed)
 
 A string holds 16-bit characters: a two-byte Shift-JIS character is one element, an ASCII character another. `String.[]` returns the code, `length` counts characters and `Integer.asChar` builds a one-character string. Scripts depend on this, for instance to draw a name one character at a time.

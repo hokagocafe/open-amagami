@@ -22,6 +22,8 @@ The game asks for 640 KB of free card space (string in `MemoryCard`'s constant p
 
 ## `MemoryCard` (11 primitives)
 
+**The Vita has 12, numbered differently (confirmed, 2026-12-02, from the Vita's `MemoryCard.scfs`):** 0 `isChanged`, 1 `status`, 2 `checkData`, 3 `createFileSystemPrim`, 4 `writeSystemData`, 5 `readSystemData`, 6 `readShioriHeadPrim`, 7 `writeShioriData`, 8 `readShioriBody`, 9 `selectDeleteAllSaveData`, 10 `displaySysMsg`, 11 `waitSysMsgEnd`. The table below is the PS2's.
+
 | # | Method | Script contract |
 |---|---|---|
 | 0 | `isChanged` | `false` when the card state is stable; the watcher thread only polls `status` then |

@@ -1,8 +1,10 @@
 #include "updater.hpp"
 
+#ifdef _WIN32
 #include <windows.h>
-#include <winhttp.h>
-#include <bcrypt.h>
+#else
+#include <unistd.h>
+#endif
 
 #include <cstdint>
 #include <cstdio>
@@ -13,6 +15,9 @@
 #include <vector>
 
 #include "inflate.hpp"
+#include "net.hpp"
+#include "sha256.hpp"
+#include <fstream>
 #include "paths.hpp"
 #include "ui_text.hpp"
 
@@ -22,86 +27,49 @@ namespace {
 
 namespace fs = std::filesystem;
 
-constexpr size_t MAX_DOWNLOAD = 64u * 1024 * 1024;  // a release is a few megabytes: anything bigger is not one
-
 std::string base_url(const std::string& tag) {
     if (const char* b = std::getenv("AMG_UPDATE_BASE")) return b;
     return "https://github.com/hokagocafe/open-amagami/releases/download/" + tag + "/";
 }
 
-const char* zip_name() { return sizeof(void*) == 8 ? "open-amagami-windows-x64.zip" : "open-amagami-windows-x86.zip"; }
-
-// A GET that follows redirects (GitHub sends downloads to its storage). "" and an `error` on failure.
-std::string http_get(const std::string& url, std::string& error) {
-    const std::wstring wide = ui::wide(url);
-    URL_COMPONENTS parts = {};
-    parts.dwStructSize = sizeof parts;
-    wchar_t host[256] = {}, path[2048] = {};
-    parts.lpszHostName = host;
-    parts.dwHostNameLength = 256;
-    parts.lpszUrlPath = path;
-    parts.dwUrlPathLength = 2048;
-    if (!WinHttpCrackUrl(wide.c_str(), 0, 0, &parts)) {
-        error = "bad address";
-        return "";
-    }
-    std::string body;
-    HINTERNET session = WinHttpOpen(L"open-amagami", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-    HINTERNET connect = session ? WinHttpConnect(session, host, parts.nPort, 0) : nullptr;
-    const DWORD flags = parts.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0;
-    HINTERNET request = connect ? WinHttpOpenRequest(connect, L"GET", path, nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, flags) : nullptr;
-    bool ok = false;
-    if (request) {
-        WinHttpSetTimeouts(request, 10000, 10000, 20000, 20000);
-        if (WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) && WinHttpReceiveResponse(request, nullptr)) {
-            DWORD status = 0, size = sizeof status;
-            WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &size,
-                                WINHTTP_NO_HEADER_INDEX);
-            if (status != 200) {
-                error = "the server answered " + std::to_string(status);
-            } else {
-                char chunk[16384];
-                DWORD got = 0;
-                ok = true;
-                while (WinHttpReadData(request, chunk, sizeof chunk, &got) && got > 0) {
-                    body.append(chunk, got);
-                    if (body.size() > MAX_DOWNLOAD) {
-                        ok = false;
-                        error = "the download is too big";
-                        break;
-                    }
-                }
-            }
-        } else {
-            error = "no connection";
-        }
-    } else {
-        error = "no connection";
-    }
-    if (request) WinHttpCloseHandle(request);
-    if (connect) WinHttpCloseHandle(connect);
-    if (session) WinHttpCloseHandle(session);
-    return ok ? body : "";
+const char* zip_name() {
+#ifdef _WIN32
+    return sizeof(void*) == 8 ? "open-amagami-windows-x64.zip" : "open-amagami-windows-x86.zip";
+#else
+    return "open-amagami-linux-x64.zip";
+#endif
 }
 
 std::string sha256_hex(const std::string& data) {
-    BCRYPT_ALG_HANDLE alg = nullptr;
-    BCRYPT_HASH_HANDLE hash = nullptr;
-    UCHAR digest[32] = {};
+    Sha256 hash;
+    hash.update(data.data(), data.size());
+    unsigned char digest[32];
+    hash.finish(digest);
+    static const char* HEX = "0123456789abcdef";
     std::string out;
-    if (BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, nullptr, 0) == 0 && BCryptCreateHash(alg, &hash, nullptr, 0, nullptr, 0, 0) == 0 &&
-        BCryptHashData(hash, reinterpret_cast<PUCHAR>(const_cast<char*>(data.data())), ULONG(data.size()), 0) == 0 &&
-        BCryptFinishHash(hash, digest, sizeof digest, 0) == 0) {
-        static const char* HEX = "0123456789abcdef";
-        for (UCHAR b : digest) {
-            out += HEX[b >> 4];
-            out += HEX[b & 15];
-        }
+    for (unsigned char b : digest) {
+        out += HEX[b >> 4];
+        out += HEX[b & 15];
     }
-    if (hash) BCryptDestroyHash(hash);
-    if (alg) BCryptCloseAlgorithmProvider(alg, 0);
     return out;
 }
+
+// Moves `from` over `to`, replacing it.
+bool replace_file(const fs::path& from, const fs::path& to) {
+#ifdef _WIN32
+    return MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+#else
+    std::error_code ec;
+    fs::rename(from, to, ec);
+    return !ec;
+#endif
+}
+
+#ifdef _WIN32
+const char* PROGRAM = "amagami.exe";
+#else
+const char* PROGRAM = "amagami";
+#endif
 
 // The hash that SHA256SUMS.txt gives for `name` ("<hash>  <name>" per line), lowercase; "" if it is not listed.
 std::string listed_hash(const std::string& sums, const std::string& name) {
@@ -192,7 +160,7 @@ bool read_zip(const std::string& z, std::map<std::string, std::string>& files, s
 
 // "open-amagami/skins/kbd/a.png" -> "skins/kbd/a.png"; "" for a name that must not be written (outside the folder, a
 // drive or the player's own data).
-fs::path beside(fs::path p, const wchar_t* suffix) {
+fs::path beside(fs::path p, const char* suffix) {
     p += suffix;
     return p;
 }
@@ -221,9 +189,9 @@ std::string install(const std::string& tag, const std::function<void(const std::
     const std::string base = base_url(tag);
     std::string error;
     progress(ui::tr("Downloading..."));
-    const std::string sums = http_get(base + "SHA256SUMS.txt", error);
+    const std::string sums = net::http_get(base + "SHA256SUMS.txt", error);
     if (sums.empty()) return ui::fmt("The update could not be downloaded ({0}).", {error});
-    const std::string zip = http_get(base + zip_name(), error);
+    const std::string zip = net::http_get(base + zip_name(), error);
     if (zip.empty()) return ui::fmt("The update could not be downloaded ({0}).", {error});
     progress(ui::tr("Checking..."));
     const std::string wanted = listed_hash(sums, zip_name());
@@ -235,7 +203,7 @@ std::string install(const std::string& tag, const std::function<void(const std::
         const std::string rel = inside_name(name);
         if (!rel.empty()) todo[rel] = std::move(content);
     }
-    if (!todo.count("amagami.exe")) return ui::tr("The download does not hold the program, so it was not installed.");
+    if (!todo.count(PROGRAM)) return ui::tr("The download does not hold the program, so it was not installed.");
     progress(ui::tr("Installing..."));
     // Each file is written beside its place first; only when all are written are they moved in, the old ones to `.old`.
     std::vector<std::string> written;
@@ -244,32 +212,35 @@ std::string install(const std::string& tag, const std::function<void(const std::
     for (const auto& [rel, content] : todo) {
         const fs::path target = path_of(rel);
         fs::create_directories(target.parent_path(), ec);
-        const fs::path temp = beside(target, L".new");
-        std::FILE* f = _wfopen(temp.c_str(), L"wb");
-        if (!f || std::fwrite(content.data(), 1, content.size(), f) != content.size()) {
-            if (f) std::fclose(f);
-            for (const std::string& w : written) fs::remove(beside(path_of(w), L".new"), ec);
+        const fs::path temp = beside(target, ".new");
+        std::ofstream f(temp, std::ios::binary | std::ios::trunc);
+        f.write(content.data(), std::streamsize(content.size()));
+        f.close();
+        if (!f) {
+            for (const std::string& w : written) fs::remove(beside(path_of(w), ".new"), ec);
             fs::remove(temp, ec);
             return ui::tr("The update could not be written to the program's folder (is it in a protected place?).");
         }
-        std::fclose(f);
+#ifndef _WIN32
+        if (rel == PROGRAM) fs::permissions(temp, fs::perms::owner_exec | fs::perms::group_exec | fs::perms::others_exec, fs::perm_options::add, ec);
+#endif
         written.push_back(rel);
     }
     std::vector<std::string> moved;  // the files whose old copy went to `.old`
     for (const std::string& rel : written) {
         const fs::path target = path_of(rel);
-        const fs::path old = beside(target, L".old");
-        const fs::path temp = beside(target, L".new");
+        const fs::path old = beside(target, ".old");
+        const fs::path temp = beside(target, ".new");
         bool had = fs::exists(target, ec);
-        if (had && !MoveFileExW(target.c_str(), old.c_str(), MOVEFILE_REPLACE_EXISTING)) had = false, ec = std::make_error_code(std::errc::permission_denied);
-        if (ec || !MoveFileExW(temp.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+        if (had && !replace_file(target, old)) had = false, ec = std::make_error_code(std::errc::permission_denied);
+        if (ec || !replace_file(temp, target)) {
             // put everything back as it was
-            if (had) MoveFileExW(old.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING);
+            if (had) replace_file(old, target);
             for (const std::string& m : moved) {
                 const fs::path t = path_of(m);
-                MoveFileExW(beside(t, L".old").c_str(), t.c_str(), MOVEFILE_REPLACE_EXISTING);
+                replace_file(beside(t, ".old"), t);
             }
-            for (const std::string& w : written) fs::remove(beside(path_of(w), L".new"), ec);
+            for (const std::string& w : written) fs::remove(beside(path_of(w), ".new"), ec);
             return ui::tr("The update could not be installed, and the program was left as it was.");
         }
         if (had) moved.push_back(rel);
@@ -278,6 +249,7 @@ std::string install(const std::string& tag, const std::function<void(const std::
 }
 
 bool restart() {
+#ifdef _WIN32
     wchar_t exe[MAX_PATH * 2] = {};
     if (!GetModuleFileNameW(nullptr, exe, DWORD(sizeof exe / sizeof exe[0]))) return false;
     STARTUPINFOW si = {sizeof si};
@@ -289,6 +261,15 @@ bool restart() {
         CloseHandle(pi.hProcess);
     }
     return ok;
+#else
+    const std::string exe = paths::exe_dir() + "/" + PROGRAM;
+    const pid_t pid = fork();
+    if (pid == 0) {
+        execl(exe.c_str(), exe.c_str(), static_cast<char*>(nullptr));
+        _exit(127);
+    }
+    return pid > 0;
+#endif
 }
 
 void cleanup() {
@@ -297,7 +278,7 @@ void cleanup() {
     std::error_code ec;
     for (fs::recursive_directory_iterator it(fs::u8path(dir), fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {
         if (it.depth() > 4) it.disable_recursion_pending();
-        if (it->is_regular_file(ec) && it->path().extension() == L".old") fs::remove(it->path(), ec);
+        if (it->is_regular_file(ec) && it->path().extension() == ".old") fs::remove(it->path(), ec);
     }
 }
 

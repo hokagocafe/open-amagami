@@ -12,36 +12,33 @@ permissions:
 
 jobs:
   windows:
-    runs-on: windows-latest
-    permissions:
-      contents: write   # to attach the zip to a release when a tag is pushed
+    # The Windows program is cross-built on Linux with MinGW-w64, as the project builds it.
+    # Arch's MinGW links the Universal CRT, as the builds checked on the development machine (Ubuntu's links msvcrt).
+    runs-on: ubuntu-24.04
+    container: archlinux:latest
     steps:
+      - name: MinGW-w64
+        run: pacman -Syu --noconfirm --needed mingw-w64-gcc cmake ninja zip git
+
       - uses: actions/checkout@v4
 
-      - name: 64-bit MSVC environment
-        uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: x64
-
       - name: Configure
-        run: cmake -S port -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DAMG_VERSION=${{ github.ref_name }}"  # quoted: PowerShell splits an unquoted v0.1.4 at the dot
+        run: cmake -S port -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$PWD/port/cmake/mingw-x64.cmake" "-DAMG_VERSION=${{ github.ref_name }}"
 
       - name: Build
         run: cmake --build build
 
       - name: Package
-        shell: pwsh
         run: |
-          $dir = "package/open-amagami"
-          New-Item -ItemType Directory -Force $dir | Out-Null
-          Copy-Item build/amagami.exe, build/SDL3.dll $dir
-          foreach ($d in 'skins', 'script', 'art', 'data') { Copy-Item "build/$d" $dir -Recurse }
-          Copy-Item README.md, LICENSE, NOTICE.md $dir
-          Copy-Item how-to-play.txt "$dir/How to play.txt"
-          Copy-Item licenses $dir -Recurse
-          Compress-Archive -Path $dir -DestinationPath open-amagami-windows-x64.zip
-          $hash = (Get-FileHash open-amagami-windows-x64.zip -Algorithm SHA256).Hash.ToLower()
-          "$hash  open-amagami-windows-x64.zip" | Out-File SHA256SUMS.txt -Encoding ascii
+          dir=package/open-amagami
+          mkdir -p "$dir"
+          cp build/amagami.exe build/SDL3.dll "$dir"
+          for d in skins script art data; do cp -r "build/$d" "$dir"; done
+          cp README.md LICENSE NOTICE.md "$dir"
+          cp how-to-play.txt "$dir/How to play.txt"
+          cp -r licenses "$dir"
+          (cd package && zip -qr ../open-amagami-windows-x64.zip open-amagami)
+          sha256sum open-amagami-windows-x64.zip > SHA256SUMS.txt
 
       - uses: actions/upload-artifact@v4
         with:
@@ -50,12 +47,75 @@ jobs:
             open-amagami-windows-x64.zip
             SHA256SUMS.txt
 
+  linux:
+    # Built on the oldest supported Ubuntu, so the program and the libSDL3.so.0 it carries (found through $ORIGIN) run on
+    # any distribution with glibc 2.35 or newer. SDL3 is built from its release source, checked against a fixed hash.
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Tools and SDL3's dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build zip pkg-config \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxfixes-dev libxtst-dev \
+            libwayland-dev libxkbcommon-dev wayland-protocols libdecor-0-dev libegl1-mesa-dev libgl1-mesa-dev \
+            libasound2-dev libpulse-dev libpipewire-0.3-dev libdbus-1-dev libudev-dev libibus-1.0-dev
+
+      - uses: actions/checkout@v4
+
+      - name: SDL3
+        run: |
+          curl -sSLo sdl.tar.gz https://github.com/libsdl-org/SDL/releases/download/release-3.4.18/SDL3-3.4.18.tar.gz
+          echo "9c75cf16330322c217dedd2e0609f1124f1b54b8633e763467b4684d0f4334a3  sdl.tar.gz" | sha256sum -c -
+          tar xzf sdl.tar.gz
+          cmake -S SDL3-3.4.18 -B sdl-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PWD/sdl" -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF
+          cmake --build sdl-build
+          cmake --install sdl-build
+
+      - name: Configure
+        run: cmake -S port -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PWD/sdl" "-DAMG_VERSION=${{ github.ref_name }}"
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Package
+        run: |
+          dir=package/open-amagami
+          mkdir -p "$dir"
+          cp build/amagami "$dir"
+          cp -L sdl/lib/libSDL3.so.0 "$dir"
+          for d in skins script art data; do cp -r "port/$d" "$dir"; done
+          cp README.md LICENSE NOTICE.md "$dir"
+          cp how-to-play.txt "$dir/How to play.txt"
+          cp -r licenses "$dir"
+          ldd "$dir/amagami" | grep -q "$PWD/$dir/libSDL3.so.0"   # the carried library, not a system one
+          (cd package && zip -qr ../open-amagami-linux-x64.zip open-amagami)
+          sha256sum open-amagami-linux-x64.zip > SHA256SUMS-linux.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: open-amagami-linux-x64
+          path: |
+            open-amagami-linux-x64.zip
+            SHA256SUMS-linux.txt
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, linux]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write   # to attach the zips to the release
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+
       - name: Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          cat SHA256SUMS-linux.txt >> SHA256SUMS.txt
           # The players' text first (download, three steps), then GitHub's list of changes.
-          (Get-Content .github/release-notes.md -Raw).Replace('TAG', '${{ github.ref_name }}') | Out-File notes.md -Encoding utf8
-          gh release create "${{ github.ref_name }}" open-amagami-windows-x64.zip SHA256SUMS.txt --title "open-amagami ${{ github.ref_name }}" --notes-file notes.md --generate-notes
+          sed 's/TAG/${{ github.ref_name }}/g' .github/release-notes.md > notes.md
+          gh release create --repo "${{ github.repository }}" "${{ github.ref_name }}" open-amagami-windows-x64.zip open-amagami-linux-x64.zip SHA256SUMS.txt --title "open-amagami ${{ github.ref_name }}" --notes-file notes.md --generate-notes

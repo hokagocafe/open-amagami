@@ -251,6 +251,84 @@ void install_natives(VM& vm) {
         return r;
     };
     reg("Object", "sleep", 1, sleep);
+    // Debug_choice(labels, start): the chooser of the developer menu n0sox_ev19A, defined by no script of the disc
+    // (docs/technical/unused-scenes.md). Step one of B-8a: it answers the index in AMG_DEBUG_CHOICE (else `start`),
+    // clamped to the list, so that the menu's own code runs and the scene it picks can be played; the list with a
+    // cursor is the next step.
+    // The developer menu prints its title with `FS0.':'("Ti0...")`, the console build's debug text on the layer; the
+    // Vita image's BackGround has no such method. A no-op that answers the layer, so the chain of calls goes on.
+    if (vm.find_class("BackGround")) reg("BackGround", ":", 1, NATIVE { UNUSED; return r; });
+    if (vm.find_class("Calender")) { reg("Calender", "clear", 0, NATIVE { UNUSED; return r; }); reg("Calender", "hide", 0, NATIVE { UNUSED; return r; }); }
+    // Without AMG_DEBUG_CHOICE the list is shown: PortDebug.choose (port/script/PortDebug.scfs), the game's own choice
+    // window paged four labels at a time, run in this thread (it waits for the player as a scene's choice does).
+    reg("Object", "Debug_choice", 2, NATIVE {
+        UNUSED;
+        long long k = a[1].tag == Tag::Int ? a[1].i : 0;
+        long long n = a[0].tag == Tag::Arr ? (long long)as_arr(a[0])->items.size() : 0;
+        const bool port = vm.sources.count("PortDebug") && vm.find_class("PortDebug") && a[0].tag == Tag::Arr;
+        Value port_cls;
+        if (port) {
+            port_cls.tag = Tag::Class;
+            port_cls.p = vm.classes.at("PortDebug");
+        }
+        // Started from the main menu, the list has one more entry at its end: the port's scene picker (B-8d).
+        const bool picker = port && vm.debug_menu_used;
+        Value labels = a[0];
+        if (picker) {
+            std::vector<Value> items = as_arr(a[0])->items;
+            items.push_back(vm.make_str(amg::port_settings::game_label("Any scene", "全シーン")));
+            labels = vm.make_arr(vm.find_class("Array"), items);
+        }
+        // AMG_DEBUG_CHOICE=a,b,...: one answer per call, the last one repeated (22,0: reset, then the first scene). With
+        // the picker, its index (24) takes the scene in AMG_DEBUG_PICK.
+        const char* e = std::getenv("AMG_DEBUG_CHOICE");
+        static size_t calls = 0;
+        if (e) {
+            std::string list = e;
+            size_t at = 0;
+            for (size_t i = 0; i < calls && list.find(',', at) != std::string::npos; ++i) at = list.find(',', at) + 1;
+            k = std::atoll(list.c_str() + at);
+            ++calls;
+        } else if (port) {
+            Value got = vm.send(th, port_cls, "choose", {labels, Value::integer(k)});
+            if (got.tag == Tag::Int) k = got.i;
+        }
+        if (picker && k == n) {
+            // The picker: its answer is run after this menu's chain ends (the chain loop below), and the menu answers its
+            // own "exit" so that the chain ends at once. Nothing picked (its "exit"): the menu comes back.
+            vm.debug_pick.clear();
+            if (e) {
+                if (const char* p = std::getenv("AMG_DEBUG_PICK")) vm.debug_pick = p;
+            } else {
+                Value got = vm.send(th, port_cls, "pickScene", {});
+                if (got.tag == Tag::Str) vm.debug_pick = as_str(got)->b;
+            }
+            vm.debug_menu_exit = false;
+            return Value::integer(n - 1);
+        }
+        if (k < 0) k = 0;
+        if (n > 0 && k >= n) k = n - 1;
+        vm.debug_menu_exit = n > 0 && k == n - 1;
+        // "Reset parameters" (the next to last entry): the menu then calls initLevel on K2X_Script's class variables 17 to
+        // 24, the eight heroines of an older layout of that class; in the shipped images those slots hold stage layers,
+        // the narrator, the player and three heroines. The port resets the eight heroines here, by Heroine.getObj, and
+        // the stale calls on the other objects are no-ops (below).
+        if (n >= 4 && k == n - 2) {
+            if (ClassObj* hero = vm.find_class("Heroine")) {
+                Value cls;
+                cls.tag = Tag::Class;
+                cls.p = vm.classes.at("Heroine");
+                (void)hero;
+                for (int i = 0; i < 8; ++i) {
+                    Value h = vm.send(th, cls, "getObj", {Value::integer(i)});
+                    if (h.tag == Tag::Obj) vm.send(th, h, "initLevel", {});
+                }
+            }
+        }
+        return Value::integer(k);
+    });
+    for (const char* cls : {"StageSet", "Character"})
+        if (vm.find_class(cls)) reg(cls, "initLevel", 0, NATIVE { UNUSED; return r; });
     reg("Object", "isKindOf", 1, NATIVE {
         UNUSED;
         return Value::boolean(a[0].tag == Tag::Class && vm.class_of(r)->is_kind_of(as_cls(a[0])));
@@ -739,8 +817,63 @@ void install_natives(VM& vm) {
             return Value();
         }, true);
     }
+    // --- PortDebug: the developer menu's chooser (port/script/PortDebug.scfs) -------------------------------------------
+    // speaker: the narrator, the nameless Character "SYS" (K2X_Script's class variable of that name, found by name).
+    if (vm.sources.count("PortDebug")) {
+        reg("PortDebug", "speaker", 0, NATIVE {
+            UNUSED;
+            ClassObj* k2x = vm.find_class("K2X_Script");
+            if (k2x && k2x->src)
+                for (const auto& [slot, name] : k2x->src->class_vars)
+                    if (name == "SYS") return k2x->iv[size_t(slot)];
+            return Value();
+        }, true);
+        // The scene picker (B-8d): sceneKeys(pattern, from, length) answers, sorted and without repeats, the part
+        // [from, from + length) of every scene name that matches the pattern (eleven characters, `?` for any). A scene name
+        // is a script of the shape n<chapter><code>_<kind><number><letter> (n0ski_ev01A, n2dea___19A): 2,421 in the
+        // Vita's data, the event graph's nodes and the ones no route reaches.
+        reg("PortDebug", "sceneKeys", 3, NATIVE {
+            UNUSED;
+            std::vector<Value> out;
+            if (a[0].tag != Tag::Str || a[1].tag != Tag::Int || a[2].tag != Tag::Int) return vm.make_arr(vm.find_class("Array"), out);
+            const std::string pattern = as_str(a[0])->b;
+            std::set<std::string> keys;
+            for (const auto& [name, src] : vm.sources) {
+                (void)src;
+                if (name.size() != 11 || name[0] != 'n' || !std::isdigit((unsigned char)name[1]) || name[5] != '_' ||
+                    !std::isdigit((unsigned char)name[8]) || !std::isdigit((unsigned char)name[9]) ||
+                    !std::isupper((unsigned char)name[10]))
+                    continue;
+                bool match = pattern.size() == 11;
+                for (size_t i = 0; match && i < 11; ++i) match = pattern[i] == '?' || pattern[i] == name[i];
+                if (match) keys.insert(name.substr(size_t(a[1].i), size_t(a[2].i)));
+            }
+            for (const auto& k : keys) out.push_back(vm.make_str(k));
+            return vm.make_arr(vm.find_class("Array"), out);
+        }, true);
+        // labels(keys, last): the keys in the game's text (Latin letters full width, as the window draws them), then `last`.
+        reg("PortDebug", "labels", 2, NATIVE {
+            UNUSED;
+            std::vector<Value> out;
+            if (a[0].tag == Tag::Arr)
+                for (const Value& k : as_arr(a[0])->items)
+                    out.push_back(vm.make_str(k.tag == Tag::Str ? amg::port_settings::game_ascii(as_str(k)->b) : std::string()));
+            out.push_back(a[1]);
+            return vm.make_arr(vm.find_class("Array"), out);
+        }, true);
+    }
     // --- PortSettings: the port's rows in the game's Settings screen (port/script, src/port_settings.hpp) ---------------
     if (vm.sources.count("PortSettings")) {
+        // armDebug: the main menu's developer entry was picked (PortHooks.mainSelect). The game then starts as for New
+        // game, and the prologue's map (NodeMapMain.selectProlog, wrapped below) answers the developer menu instead.
+        // armDebug(false) on any other entry, so that a New game after a cancelled name entry is a plain one. Here and not
+        // under PortDebug: PortHooks calls it on every pick, and PortSettings is always loaded with PortHooks.
+        reg("PortSettings", "armDebug", 1, NATIVE {
+            UNUSED;
+            vm.debug_menu_armed = a[0].tag == Tag::True;
+            if (vm.debug_menu_armed) vm.debug_menu_used = true;
+            return Value();
+        }, true);
         // The rows must look like the game's own in whatever layer is loaded (the original Japanese, or the English
         // patch, which sets its own font size): read the size and the language from the game's ConfigSwitch, the class
         // that draws those rows, the first time a row is asked for.
@@ -789,6 +922,16 @@ void install_natives(VM& vm) {
             layer(vm);
             return vm.make_str(amg::port_settings::menu_label());
         }, true);
+        // The developer menu's entry of the main menu (B-8b): shown when the "devmenu" row is on (or AMG_DEVMENU is set).
+        reg("PortSettings", "devMenu", 0, NATIVE {
+            UNUSED;
+            return Value::boolean(std::getenv("AMG_DEVMENU") || amg::port_settings::is_on("devmenu"));
+        }, true);
+        reg("PortSettings", "devLabel", 0, NATIVE {
+            UNUSED;
+            layer(vm);
+            return vm.make_str(amg::port_settings::dev_label());
+        }, true);
         reg("PortSettings", "reset", 1, NATIVE {
             UNUSED;
             amg::port_settings::reset(int(a[0].i));
@@ -821,6 +964,14 @@ void install_natives(VM& vm) {
             UNUSED;
             layer(vm);
             return Value::integer(amg::port_settings::pitch());
+        }, true);
+        reg("PortSettings", "debugText", 1, NATIVE {
+            UNUSED;
+            layer(vm);
+            static const char* en[] = {"< Prev", "Next >", "Back"};
+            static const char* ja[] = {"←前へ", "次へ→", "戻る"};
+            int i = a[0].tag == Tag::Int && a[0].i >= 0 && a[0].i < 3 ? int(a[0].i) : 0;
+            return vm.make_str(amg::port_settings::game_label(en[i], ja[i]));
         }, true);
         reg("PortSettings", "label", 1, NATIVE {
             UNUSED;
@@ -1038,6 +1189,25 @@ void install_natives(VM& vm) {
                             if (!a.empty()) a[0] = v.make_str(v.scene_name);
                         }
                         if (!a.empty() && a[0].tag == Tag::Str) v.chain_names.push_back(as_str(a[0])->b);
+                        // The name was swapped here, after any outer wrapper of execEvent looked at the original one,
+                        // so a scene without an EventNode (the developer menu n0sox_ev19A) is run directly here.
+                        if (first && !a.empty() && a[0].tag == Tag::Str && v.find_class("EventNode")) {
+                            Value cls;
+                            cls.tag = Tag::Class;
+                            cls.p = v.classes.at("EventNode");
+                            if (v.send(th, cls, "getNode", {a[0]}).tag == Tag::Nil) {
+                                Value found = v.send(th, r, "findEvent", {a[0]});
+                                if (found.tag == Tag::Nil) v.raise("no event class named " + v.scene_name);
+                                Value object = v.send(th, found, "new", {});
+                                Value block = Value::integer(0), result;
+                                for (;;) {
+                                    result = v.send(th, object, "scriptMain", {block});
+                                    if (result.tag != Tag::Int) break;
+                                    block = result;
+                                }
+                                return result;
+                            }
+                        }
                         return th.invoke(r, original_exec, a);
                     }
                     if (v.scene_started) return th.invoke(r, original_exec, a);
@@ -1138,6 +1308,121 @@ void install_natives(VM& vm) {
         }
     }
 
+    // Developer scenes (B-8): a script outside the event graph, such as the debug menu n0sox_ev19A or a scene it names,
+    // has no EventNode, and the game's execEvent stops on the nil one (`isRead` of nil). With AMG_DEBUG_MENU set, such a
+    // name is run the way execEvent runs one, without the read marks and the pass record (there is no node to keep
+    // them): build the class, call scriptMain(block) until it answers something that is not an integer. A name that
+    // is a node goes through the game's own execEvent. Off until the menu is used (or AMG_DEBUG_MENU is set), so that
+    // other runs do exactly what they did before.
+    // The main menu's developer entry (PortDebug.arm) makes the prologue's map answer the menu's name once: the game
+    // has started as for New game, and GameMain.prolog hands that name to execEventChain.
+    if (ClassObj* map = vm.find_class("NodeMapMain")) {
+        auto it = map->imethods.find(VM::key(vm.intern("selectProlog"), 0));
+        if (it != map->imethods.end()) {
+            Callable previous = it->second;
+            Callable wrapped;
+            wrapped.native = [previous](VM& v, Thread& th, Value& r, std::vector<Value>& a) -> Value {
+                if (v.debug_menu_armed) {
+                    v.debug_menu_armed = false;
+                    return v.make_str("n0sox_ev19A");
+                }
+                return previous.method ? th.invoke(r, previous.method, a) : v.call(r, previous, a, &th);
+            };
+            it->second = wrapped;
+        }
+    }
+    // B-8c: GameParam.isDebug, the game's own debug flag (a class variable the game sets false and never true), answers
+    // true when the port's "Game debug flag" row is on (or AMG_GAME_DEBUG is set). Only the mahjong reads it: MahjongMain
+    // then loads its debug classes (MahjongDebug, Yama_Debug, Player_Debug, Taku_Debug) and opens MahjongDebug's menu on
+    // the button of mask 1024, which the port gives to F5 and the right stick's click while the flag is on (input.cpp).
+    if (ClassObj* param = vm.find_class("GameParam")) {
+        auto it = param->cmethods.find(VM::key(vm.intern("isDebug"), 0));
+        if (it != param->cmethods.end()) {
+            Callable previous = it->second;
+            Callable wrapped;
+            wrapped.native = [previous](VM& v, Thread& th, Value& r, std::vector<Value>& a) -> Value {
+                if (amg::port_settings::game_debug()) return Value::boolean(true);
+                return previous.method ? th.invoke(r, previous.method, a) : v.call(r, previous, a, &th);
+            };
+            it->second = wrapped;
+        }
+    }
+    // The menu started from the main menu comes back after each chain it starts, as a tool would; its "exit" entry goes
+    // back to the title the way the game menu's "return to title" does (RestartException with no state, which
+    // GameMain.scriptMain catches). Only for the chain that the prologue's map answered with the menu.
+    if (ClassObj* k2x = vm.find_class("K2X_Script")) {
+        auto it = k2x->imethods.find(VM::key(vm.intern("execEventChain"), 1));
+        if (it != k2x->imethods.end()) {
+            Callable previous = it->second;
+            Callable wrapped;
+            wrapped.native = [previous](VM& v, Thread& th, Value& r, std::vector<Value>& a) -> Value {
+                auto run = [&]() { return previous.method ? th.invoke(r, previous.method, a) : v.call(r, previous, a, &th); };
+                const bool menu = v.debug_menu_used && !a.empty() && a[0].tag == Tag::Str && as_str(a[0])->b == "n0sox_ev19A";
+                if (!menu) return run();
+                for (;;) {
+                    v.debug_menu_exit = false;
+                    v.debug_pick.clear();
+                    a[0] = v.make_str("n0sox_ev19A");
+                    run();
+                    if (v.debug_menu_exit) break;
+                    // A scene from the picker (B-8d) runs as a chain of its own, inside PortDebug.runScene's try: a scene
+                    // that fails comes back here (and so to the menu); "return to title" still goes through.
+                    if (!v.debug_pick.empty() && v.find_class("PortDebug")) {
+                        Value cls;
+                        cls.tag = Tag::Class;
+                        cls.p = v.classes.at("PortDebug");
+                        std::vector<Value> args = {r, v.make_str(v.debug_pick)};
+                        v.debug_pick.clear();
+                        v.send(th, cls, "runScene", args);
+                    }
+                }
+                Value restart;
+                if (v.find_class("RestartException")) {
+                    Value cls;
+                    cls.tag = Tag::Class;
+                    cls.p = v.classes.at("RestartException");
+                    restart = v.send(th, cls, "new", {});
+                }
+                throw ScriptThrow{restart, {}};
+            };
+            it->second = wrapped;
+        }
+    }
+    {
+        static const bool forced = std::getenv("AMG_DEBUG_MENU") != nullptr;
+        ClassObj* k2x = vm.find_class("K2X_Script");
+        if (k2x) {
+            auto it = k2x->imethods.find(VM::key(vm.intern("execEvent"), 1));
+            if (it != k2x->imethods.end()) {
+                Callable previous = it->second;
+                Callable wrapped;
+                wrapped.native = [previous](VM& v, Thread& th, Value& r, std::vector<Value>& a) -> Value {
+                    ClassObj* en = v.find_class("EventNode");
+                    if ((forced || v.debug_menu_used) && en && !a.empty() && a[0].tag == Tag::Str) {
+                        Value cls;
+                        cls.tag = Tag::Class;
+                        cls.p = v.classes.at("EventNode");
+                        Value node = v.send(th, cls, "getNode", {a[0]});
+                        if (node.tag == Tag::Nil) {
+                            Value found = v.send(th, r, "findEvent", {a[0]});
+                            if (found.tag == Tag::Nil) return Value();
+                            Value object = v.send(th, found, "new", {});
+                            Value block = Value::integer(0), result;
+                            for (;;) {
+                                result = v.send(th, object, "scriptMain", {block});
+                                if (result.tag != Tag::Int) break;
+                                block = result;
+                            }
+                            return result;
+                        }
+                    }
+                    return previous.method ? th.invoke(r, previous.method, a) : v.call(r, previous, a, &th);
+                };
+                it->second = wrapped;
+            }
+        }
+    }
+
     // --- Engine primitives: headless stubs -----------------------------------------------------
     static const std::pair<const char*, int> counts[] = {
         {"ActorPicture", 26}, {"BG_Picture", 17}, {"Balloon", 2}, {"ClockIcon", 4}, {"ControlPad", 7},
@@ -1159,6 +1444,7 @@ void install_natives(VM& vm) {
                 v.stub_hits.insert(label);
                 return st[b];
             };
+            vm.stub_type = &c->prims[n].target_type();
         }
     }
     auto prim = [&](const char* cls, int n, PrimFn fn) {
@@ -1166,25 +1452,20 @@ void install_natives(VM& vm) {
         if (c) c->prims[n] = std::move(fn);
     };
     // Scripted input and a formatted memory card.
-    // On the Vita, a scenario script (not a class of the system image) that reads the pad gets the PS2's mask: in the
-    // emulator the mahjong table moves its cursor with the d-pad and opens its menu with triangle, which only fits
-    // the PS2 values its scripts test (`& 32768`, `& 16`), while the system image tests SceCtrl's. How the
-    // eboot tells them apart is not known: the caller's class is the rule used here (hypothesis, F4-52).
-    auto caller_is_scenario = [](VM& v, Thread& t) {
-        if (t.frames.size() < 2) return false;
-        const Method* caller = t.frames[t.frames.size() - 2].method;
-        return caller && caller->cls && !v.image_classes.count(caller->cls->name);
-    };
-    prim("ControlPad", 0, [caller_is_scenario](VM& v, Thread& t, std::vector<Value>&, size_t, Method&) {
-        return Value::integer(v.buttons_held(caller_is_scenario(v, t)));
+    // Every caller gets SceCtrl's layout. FIDELITY: read 0x81001CE8 / 0x81001AEC (d1-menus-and-pad.md 1.1): the engine
+    // hands every script the same SceCtrl word, with no caller test; the Vita's scenario scripts were rebuilt for it
+    // (Taku's cursor tests `& 128` and `& 32`, where the PS2's tests `& 32768`). Until 2026-11-30 the port gave the
+    // scenario classes the PS2 mask, a rule drawn from reading the PS2's scripts (F4-52, now closed).
+    prim("ControlPad", 0, [](VM& v, Thread&, std::vector<Value>&, size_t, Method&) {
+        return Value::integer(v.buttons_held());
     });
-    prim("ControlPad", 1, [caller_is_scenario](VM& v, Thread& t, std::vector<Value>&, size_t, Method&) {
-        return Value::integer(v.buttons_pressed(caller_is_scenario(v, t)));
+    prim("ControlPad", 1, [](VM& v, Thread&, std::vector<Value>&, size_t, Method&) {
+        return Value::integer(v.buttons_pressed());
     });
     prim("ControlPad", 4, [](VM&, Thread&, std::vector<Value>&, size_t, Method&) { return Value::integer(0); });
     // 2 rapid: the newly pressed buttons plus the engine's auto-repeat (VM::buttons_rapid).
-    prim("ControlPad", 2, [caller_is_scenario](VM& v, Thread& t, std::vector<Value>&, size_t, Method&) {
-        return Value::integer(v.buttons_rapid(caller_is_scenario(v, t)));
+    prim("ControlPad", 2, [](VM& v, Thread&, std::vector<Value>&, size_t, Method&) {
+        return Value::integer(v.buttons_rapid());
     });
     // 5 analog(n) (Vita 0x81001D50): axis n for 0 to 3, as a signed value centred on 0; on Vita
     // 4 and 5 are the left and right stick's length, int(sqrt(x*x + y*y)) (the map reads analog(4)), anything else
@@ -1231,8 +1512,9 @@ void install_natives(VM& vm) {
         return Value::integer(any ? 2 : 6);
     });
     // PS Vita system image (D-020): MemoryCard has its own primitive numbers and signatures (read from its
-    // methods and their callers, docs/technical/vita-cpk-format.md). The trailing flag some take (a "quiet"
-    // switch, hypothesis) is ignored. The files are the save folder's vita_* ones.
+    // methods and their callers, docs/technical/vita-cpk-format.md). The trailing flag some take is ignored, as the
+    // engine does: FIDELITY: read 0x81005C20 (prims 2 to 6 store it as a byte at 0x810CA8B8; no code reads that byte,
+    // directly or through a base register, d1-misc.md 4.3). The files are the save folder's vita_* ones.
     {
         auto vita_file = [](const VM& v, const std::string& name) { return save_dir(v) / ("vita_" + name); };
         auto read_system = [vita_file](const VM& v, std::string& payload) {
@@ -1324,7 +1606,9 @@ void install_natives(VM& vm) {
             return Value::boolean(false);
         });
     }
-    prim("K2X_Script", 1, [](VM&, Thread&, std::vector<Value>&, size_t, Method&) { return Value::boolean(false); });
+    // FIDELITY: semantic 0x81006D1C (fileReadBusy): the reader's busy count, an integer; the port reads at once, so 0
+    // (the only caller loops while it == 1).
+    prim("K2X_Script", 1, [](VM&, Thread&, std::vector<Value>&, size_t, Method&) { return Value::integer(0); });
     prim("K2X_Script", 2, [](VM& v, Thread&, std::vector<Value>& st, size_t b, Method&) -> Value {
         const Value& arg = st[b + 1];
         std::string name = arg.tag == Tag::Sym ? as_sym(arg)->name : as_str(arg)->b;
@@ -1384,22 +1668,28 @@ void install_natives(VM& vm) {
     // docs/technical/vita-cpk-format.md) and the classes only the Vita has.
     {
         // TouchPanel: the touch screen, played by the mouse (VM::touch, F5-8). Rectangles are (x, y, width,
-        // height) in the scripts' units, origin at the centre of the screen and (x, y) the rectangle's CENTRE
-        // (hypothesis: the gallery's thumbnail columns are -175, -125 ... 175, symmetric about 0, and its drag
-        // asks for (0, 0, w, h)).
-        // 0 checkTap(rect): a tap this frame inside the rect (consumed by the first rect that asks).
-        // 3 checkDrag(rect): the id of the drag that began inside the rect, 0 if none; 4 checkDragEnd(id).
+        // height) in the scripts' units, origin at the centre of the screen and (x, y) the rectangle's CENTRE.
+        // FIDELITY: read 0x81015674 / 0x810143BC (d1-misc.md 4.2): the engine doubles (x, y, w, h) into pixels, tests
+        // left = 2x - w + 480 .. left + 2w (and the same about 272) inclusive on both sides, and consumes nothing, so
+        // every rectangle that holds the tap answers true (the gallery's columns -175 ... 175 are centres 100 px apart).
+        // 0 checkTap(rect): a tap inside the rect. It answers every rect in the frame it is first answered; how long
+        // the Vita keeps a tap in its ring of six samples is not read (0x81013F62), so here it lasts that one frame.
+        // 3 checkDrag(rect): the id of the drag that began inside the rect, 0 if none (TouchPanel.checkDrag() passes the
+        // whole screen, (0, 0, 480, 272)); 4 checkDragEnd(id).
         // 5 getDragPressedPos, 6 getDragCurrentPos, 7 getDragDeltaVec: (id, axis), axis 0 horizontal and 1 vertical
-        // (hypothesis: the gallery's script, which uses them, was read only as bytecode).
-        // 1 checkTap2, 2 checkHold, 8 and 9 pinch, 14 and 15 rotation never start (no script asks for them); the
+        // (confirmed 2026-11-30 from the decompiled GalleryView: delta 0 is added to the picture's x, 1 to its y).
+        // 2 checkHold, 8 and 9 pinch (the gallery's zoom), 14 and 15 rotation never start: a mouse has no pinch. The
         // positions and amounts of the pinch and the rotation (10 to 13, 16 to 19) answer 0.
         auto in_rect = [](const std::vector<Value>& st, size_t b, double px, double py) {
             double x = num(st[b + 1]), y = num(st[b + 2]), w = num(st[b + 3]), h = num(st[b + 4]);
             return px >= x - w / 2 && px < x + w / 2 && py >= y - h / 2 && py < y + h / 2;
         };
         prim("TouchPanel", 0, [in_rect](VM& v, Thread&, std::vector<Value>& st, size_t b, Method&) {
-            bool hit = v.touch.tap_tick >= v.tick - 1 && in_rect(st, b, v.touch.tap_x, v.touch.tap_y);
-            if (hit) v.touch.tap_tick = -100;
+            const double x = num(st[b + 1]), y = num(st[b + 2]), w = num(st[b + 3]), h = num(st[b + 4]);
+            const double px = v.touch.tap_x, py = v.touch.tap_y;
+            const bool live = v.touch.tap_tick >= v.tick - 1 && (v.touch.tap_seen < 0 || v.touch.tap_seen == v.tick);
+            const bool hit = live && px >= x - w / 2 && px <= x + w / 2 && py >= y - h / 2 && py <= y + h / 2;
+            if (hit) v.touch.tap_seen = v.tick;
             return Value::boolean(hit);
         });
         prim("TouchPanel", 3, [in_rect](VM& v, Thread&, std::vector<Value>& st, size_t b, Method&) {
@@ -1422,7 +1712,16 @@ void install_natives(VM& vm) {
                 double press = vertical ? v.touch.press_y : v.touch.press_x, now = vertical ? v.touch.y : v.touch.x;
                 return Value::real(n == 5 ? press : n == 6 ? now : now - press);
             });
-        for (int n : {1, 2, 8, 9, 14, 15})
+        // 1 checkTap2(rect): a double tap inside the rect (a double click). FIDELITY: read 0x8101570A / 0x810144BC: the
+        // same inclusive rectangle as checkTap, over the gesture ring (+0x1478, events 0x90 apart), taking an event
+        // whose byte +0x1E is 2 or more (hypothesis: the tap count). The gallery waits a few frames after a single tap
+        // before it acts on it, to let a second one come (GalleryView: checkTap2 changes the picture's pattern).
+        prim("TouchPanel", 1, [](VM& v, Thread&, std::vector<Value>& st, size_t b, Method&) {
+            const double x = num(st[b + 1]), y = num(st[b + 2]), w = num(st[b + 3]), h = num(st[b + 4]);
+            const double px = v.touch.tap_x, py = v.touch.tap_y;
+            return Value::boolean(v.touch.tap2_tick >= v.tick - 1 && px >= x - w / 2 && px <= x + w / 2 && py >= y - h / 2 && py <= y + h / 2);
+        });
+        for (int n : {2, 8, 9, 14, 15})
             prim("TouchPanel", n, [](VM&, Thread&, std::vector<Value>&, size_t, Method&) { return Value::boolean(false); });
         for (int n : {10, 11, 12, 13, 16, 17, 18, 19})
             prim("TouchPanel", n, [](VM&, Thread&, std::vector<Value>&, size_t, Method&) { return Value::integer(0); });

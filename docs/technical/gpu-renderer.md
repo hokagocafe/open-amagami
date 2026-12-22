@@ -1,5 +1,7 @@
 # GPU renderer (F5-7, D-022, D-023)
 
+> 2026-11-30 (D-060): the Direct3D 11 presenter (`d3d_present.cpp`) was removed; the GPU renderer is `gl_renderer.cpp` on every system. What follows about D3D11 is the history of the design the OpenGL renderer reproduces.
+
 Design for the GPU back end of the Windows window. The software renderer (`Graphics::render_scene` in
 `port/src/gfx.cpp`) stays as the reference and the fallback (D-018). The design is written down here before any
 code is. Everything below about the current code is **confirmed** by reading `gfx.cpp` and `win_main.cpp` on
@@ -84,7 +86,7 @@ per channel at some pixels. This is why D-022 says to compare with a threshold, 
   absolute difference are written to stderr in one compact line.
 - Pass threshold proposed: mean under 1 level, and maximum under 8 outside edges. To be confirmed on the
   reference scenes of F4-22 played on Vita data.
-- The tests in WSL keep using the software renderer. The GPU comparison runs on Windows, with WARP if needed.
+- The tests in WSL keep using the software renderer. The GPU comparison runs on Windows, with WARP if needed. (Superseded by D-059: the OpenGL renderer is to be compared headless on Linux, LX-12.)
 
 ## Status
 
@@ -116,3 +118,32 @@ Window options on the GPU path, rows of the game's Settings screen (docs/technic
 
 `UI_SCALE` (gfx.hpp; `uiscale` in config.txt, `AMG_UI_SCALE` in percent, on both back ends) shrinks the interface relative to the picture, in `view_of`. Interface = items of layers from `UI_FIRST_LAYER` (4, `AMG_UI_LAYER`) up that do not cover the screen (height under 0.9 of it, and not a wide panel over 0.6 of it). **Hypothesis from two screens** (event: backgrounds 0, characters 2, text window 7, text 8; settings: 0 and 4 up): the layer rule may need exceptions elsewhere. **Superseded 2026-10-31 by the anchored shrink (technical/interface-scale.md):** groups of overlapping items, each shrunk about the point that keeps the ratio of its free margins, so edges, corners and centres keep their place. The history below is kept for the record. One anchor per screen (the first version): the middle horizontally; vertically the bottom (top) edge when the **area-weighted centre** of the interface lies in the lower (upper) third, else the middle. The first version took the extent (highest and lowest edge) of every interface item, and a few small stray items (markers at the left edge of an event scene) stretched it to the middle, so the text window shrank towards the middle of the screen instead of staying at the bottom (found 2026-10-23 on `n1ako_se01C` at 70 and 50 %, confirmed fixed there; the settings screen at 70 and 50 % is pixel-identical before and after). A per-item anchor was tried first and tore menus apart (rows and their clip rectangles drifted differently). Checked at 70 and 80 % on an event's text window and on the settings screen. Not done: real widescreen (F5-4/F5-5), where the background would also fill.
 
+## OpenGL renderer (D-059, LX-12, 2026-11-29)
+
+`port/src/gl_renderer.{hpp,cpp}` (`amg::GlRenderer`) is the same renderer on OpenGL 3.3 core: the HLSL above turned into
+GLSL one for one, the GL functions loaded at run time through a `getproc` (no GL headers or loader library), no window of
+its own (the caller owns the context and swaps). Conventions: the scene texture keeps its first row at the bottom, as GL
+does; the item shader turns `gl_FragCoord` back into the top-down pixel centres of `draw()` (`py = target_h -
+gl_FragCoord.y`) and the scissor is flipped the same way; a software frame is uploaded bottom row first.
+
+**Headless check.** In builds with a system SDL3 (Linux), `amagami_vm` takes `AMG_GL_COMPARE=1` (stderr) or
+`AMG_GL_COMPARE=FILE` (appended): at each `--shot` it draws the scene with `GlRenderer` in a hidden window and prints the
+difference from `Graphics::render_scene` (`GLCMP ... mean max over8`); `AMG_GL_COMPARE_PNG=1` keeps the GPU picture as
+`FILE.gl.png`. Over the 47 replays (`AMG_GL_COMPARE=FILE python3 tools/replay_win.py ROOT run`):
+
+- **Confirmed on Mesa's llvmpipe** (`LIBGL_ALWAYS_SOFTWARE=1`): 213 captures, worst mean 0.995 levels,
+  mean of means 0.168, worst maximum 4, no value over 8. That meets the threshold of D-022 (mean under 1, maximum under 8),
+  map and clock included, which the D3D comparison had not covered. The same with the interface-shrink anchor memory on
+  or off (`AMG_UI_HOLD`).
+- **On the GPU** (radeonsi, Radeon Vega 8 / Raven, Mesa 26.3): without a workaround, about one `mouse_map` run in four (10
+  of 12 when every capture is counted) had a few wrong texels (max 107 to 228): a 6x4 patch of the background, the clock's
+  hand at another angle. The scene, the uniforms and every image's pixels were the same in good and bad runs;
+  `mesa_glthread=false`, `glFinish` after each upload and `AMD_DEBUG=nofastclear` did not help; llvmpipe never showed it.
+  **`AMD_DEBUG=nodcc` removes it (confirmed):** 8 of 8 and then 6 of 6 runs clean, and two full runs of the 213 captures
+  identical, worst mean 1.028 levels (one capture of three items), worst maximum 4, no value over 8. So it is the driver's
+  delta colour compression, not the renderer. `GlRenderer::before_context()` sets `AMD_DEBUG=nodcc` before the first
+  context on Linux when the player has not set `AMD_DEBUG` (only that driver reads it).
+- A first reading blamed the interface-shrink anchor memory (`view_of`) for the clock hand: wrong. Three `view_scene`
+  passes over each capture's scene give the same items, and llvmpipe matches with the memory on; the hand was the GPU
+  fault above.
+- Not yet checked: `present` (the filters, screen shapes and tone into a window); it needs the SDL front end (LX-13).

@@ -1,8 +1,6 @@
 #include "game_import.hpp"
 
-#include <windows.h>
-#include <commctrl.h>
-#include <shlobj.h>
+#include <SDL3/SDL.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -64,37 +62,45 @@ std::vector<Item> plan(const std::string& src) {
     return items;
 }
 
+// The import's window (SDL, so the same on every system): a bar, what is being copied and how much; closing it cancels.
 struct Progress {
-    HWND window = nullptr, bar = nullptr, label = nullptr;
+    SDL_Window* window = nullptr;
+    SDL_Renderer* renderer = nullptr;
     bool cancelled = false;
+    uint64_t last_ms = 0;
 };
 
-LRESULT CALLBACK progress_proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
-    if (msg == WM_CLOSE) {
-        auto* p = reinterpret_cast<Progress*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
-        if (p) p->cancelled = true;
-        return 0;
-    }
-    return DefWindowProcW(hwnd, msg, w, l);
-}
-
-void pump() {
-    MSG m;
-    while (PeekMessage(&m, nullptr, 0, 0, PM_REMOVE)) {
-        TranslateMessage(&m);
-        DispatchMessage(&m);
-    }
+void open(Progress& p) {
+    SDL_InitSubSystem(SDL_INIT_VIDEO);
+    if (SDL_CreateWindowAndRenderer(ui::tr("Amagami: importing the game").c_str(), 520, 110, 0, &p.window, &p.renderer))
+        SDL_SetRenderScale(p.renderer, 1.0f, 1.0f);
 }
 
 void show(Progress& p, uint64_t done, uint64_t total, const std::string& what) {
-    int percent = total ? int(done * 100 / total) : 100;
-    SendMessage(p.bar, PBM_SETPOS, WPARAM(percent), 0);
-    char got[32], of[32];
-    std::snprintf(got, sizeof got, "%.2f", double(done) / 1e9);
-    std::snprintf(of, sizeof of, "%.2f", double(total) / 1e9);
-    SetWindowTextW(p.label, ui::wfmt("{0}\n{1} of {2} GB", {what, got, of}).c_str());
-    SetWindowTextW(p.window, ui::wfmt("Amagami: importing the game, {0} %", {std::to_string(percent)}).c_str());
-    pump();
+    SDL_Event ev;
+    while (SDL_PollEvent(&ev))
+        if (ev.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED || ev.type == SDL_EVENT_QUIT) p.cancelled = true;
+    if (!p.renderer || SDL_GetTicks() - p.last_ms < 50) return;
+    p.last_ms = SDL_GetTicks();
+    const int percent = total ? int(done * 100 / total) : 100;
+    char line[96];
+    std::snprintf(line, sizeof line, "%.2f / %.2f GB", double(done) / 1e9, double(total) / 1e9);
+    SDL_SetWindowTitle(p.window, ui::fmt("Amagami: importing the game, {0} %", {std::to_string(percent)}).c_str());
+    SDL_SetRenderDrawColor(p.renderer, 247, 246, 244, 255);
+    SDL_RenderClear(p.renderer);
+    SDL_SetRenderDrawColor(p.renderer, 40, 35, 62, 255);
+    SDL_RenderDebugText(p.renderer, 16, 16, what.substr(0, 60).c_str());
+    SDL_RenderDebugText(p.renderer, 16, 32, line);
+    SDL_FRect frame{16, 60, 488, 22}, bar{18, 62, 484.f * float(percent) / 100.f, 18};
+    SDL_RenderRect(p.renderer, &frame);
+    SDL_SetRenderDrawColor(p.renderer, 46, 150, 90, 255);
+    SDL_RenderFillRect(p.renderer, &bar);
+    SDL_RenderPresent(p.renderer);
+}
+
+void close(Progress& p) {
+    if (p.renderer) SDL_DestroyRenderer(p.renderer);
+    if (p.window) SDL_DestroyWindow(p.window);
 }
 
 }  // namespace
@@ -115,26 +121,12 @@ std::string import_game(const std::string& src, const std::string& dst) {
     for (const Item& it : items) total += it.size;
     std::error_code ec;
     fs::create_directories(dst, ec);
-    ULARGE_INTEGER free_bytes = {};
-    if (GetDiskFreeSpaceExA(dst.c_str(), &free_bytes, nullptr, nullptr) && free_bytes.QuadPart < total + (200ull << 20))
+    const fs::space_info space = fs::space(dst, ec);
+    if (!ec && space.available < total + (200ull << 20))
         return ui::fmt("There is not enough free space for the game's files (about {0} GB needed) in {1}.",
                        {std::to_string(total / 1000000000ull + 1), dst});
-
-    INITCOMMONCONTROLSEX icc = {sizeof icc, ICC_PROGRESS_CLASS};
-    InitCommonControlsEx(&icc);
-    WNDCLASSW wc = {};
-    wc.lpfnWndProc = progress_proc;
-    wc.hInstance = GetModuleHandleW(nullptr);
-    wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
-    wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
-    wc.lpszClassName = L"AmagamiImport";
-    RegisterClassW(&wc);
     Progress p;
-    p.window = CreateWindowW(L"AmagamiImport", ui::wtr("Amagami: importing the game").c_str(), WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
-                             CW_USEDEFAULT, CW_USEDEFAULT, 520, 150, nullptr, nullptr, wc.hInstance, nullptr);
-    p.label = CreateWindowW(L"STATIC", L"", WS_CHILD | WS_VISIBLE, 16, 12, 480, 40, p.window, nullptr, wc.hInstance, nullptr);
-    p.bar = CreateWindowW(PROGRESS_CLASSW, L"", WS_CHILD | WS_VISIBLE, 16, 62, 470, 22, p.window, nullptr, wc.hInstance, nullptr);
-    SetWindowLongPtrW(p.window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&p));
+    open(p);
 
     std::string result;
     uint64_t done = 0;
@@ -186,8 +178,7 @@ std::string import_game(const std::string& src, const std::string& dst) {
             break;
         }
     }
-    DestroyWindow(p.window);
-    pump();
+    close(p);
     return result;
 }
 

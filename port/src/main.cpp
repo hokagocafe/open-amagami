@@ -17,10 +17,11 @@
 #include "cursor_art.hpp"
 #include "sampler.hpp"
 #include "vm.hpp"
-#ifdef AMG_PERSONAL
-#include <memory>
-#include "personal/text_extract.hpp"
+#ifdef AMG_GL
+#include "gl_compare.hpp"
 #endif
+#include <memory>
+#include "textwin/text_extract.hpp"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -78,6 +79,7 @@ int main(int argc, char** argv) {
     int choice = 0;     // --choice K: presses of down before circle at a choice (the K-th answer)
     std::string scene_list;  // --scene-list FILE: one scene name per line, run one after another
     bool chain = false;
+    bool list_prims = false;
     std::string this_scene;
     std::string scene;  // --scene NAME: run one event scene headless (see docs/technical/port.md)
     std::vector<std::tuple<int64_t, int64_t, int>> presses;
@@ -98,6 +100,7 @@ int main(int argc, char** argv) {
         else if (a == "--steps") { steps = std::stoll(next()); steps_given = true; }
         else if (a == "--scene") scene = next();
         else if (a == "--scene-list") scene_list = next();
+        else if (a == "--list-prims") list_prims = true;  // print every engine primitive installed, and whether it is still a stub, then stop
         else if (a == "--chain") chain = true;  // follow the events the scene chains to
         else if (a == "--choice") choice = std::stoi(next());
         else if (a == "--log") log = next();
@@ -252,6 +255,7 @@ int main(int argc, char** argv) {
         }
         std::unique_ptr<AudioEngine> audio;
         std::vector<int16_t> pcm;
+        if (list_prims) audio_on = true;
         if (!shots.empty() || !wav.empty() || !scene.empty() || audio_on || !mouse.empty()) {  // the screen-object model is on only when a picture or sound is asked for
             install_graphics(vm);
             vm.graphics->smooth = smooth;
@@ -260,6 +264,7 @@ int main(int argc, char** argv) {
                 audio = std::make_unique<AudioEngine>(root);
                 install_audio(vm, audio.get());
                 vm.graphics->mouth_level = [a = audio.get()](int speaker) { return a->mouth_level(speaker); };
+                vm.graphics->lip_step = [a = audio.get()] { a->lip_step(); };
                 auto previous = vm.on_tick;
                 vm.on_tick = [&, previous](VM& v) {
                     if (previous) previous(v);
@@ -272,6 +277,16 @@ int main(int argc, char** argv) {
                     pcm.resize(at + size_t(AUDIO_RATE / 60) * 2);
                     audio->render(&pcm[at], size_t(AUDIO_RATE / 60));
                 };
+            }
+            if (list_prims) {  // tools/fidelity.py locate reads this
+                std::vector<std::string> out;
+                for (const auto& [name, cls] : vm.classes)
+                    for (const auto& [n, fn] : cls->prims)
+                        out.push_back(name + "\t" + std::to_string(n) + "\t" +
+                                      (vm.stub_type && fn && fn.target_type() == *vm.stub_type ? "stub" : "impl"));
+                std::sort(out.begin(), out.end());
+                for (const auto& l : out) std::printf("prim\t%s\n", l.c_str());
+                return 0;
             }
             vm.on_shot = [](VM& v, const std::string& path) {
                 if (amg::cursor_art::in_shots() && v.mouse_shown) {  // AMG_MOUSE_CURSOR_IN_SHOTS=1: the arrow where --mouse put it
@@ -286,6 +301,9 @@ int main(int argc, char** argv) {
                 }
                 std::ofstream f(path + ".txt", std::ios::binary);
                 f << v.graphics->describe() << '\n';
+#ifdef AMG_GL
+                if (amg::gl_compare_wanted()) amg::gl_compare_shot(*v.graphics, path);
+#endif
             };
         }
         if (!mouse.empty() && vm.graphics) {
@@ -425,12 +443,11 @@ int main(int argc, char** argv) {
                 if (v.tick >= tick_limit) v.max_steps = 0;  // every script thread ends at its next instruction
             };
         }
-#ifdef AMG_PERSONAL
-        // AMG_TEXT_DUMP=1: the on-screen text, when it becomes stable (docs/technical/personal.md); personal build only.
-        std::shared_ptr<amg::personal::TextTracker> text_tracker;
+        // AMG_TEXT_DUMP=1: the on-screen text, when it becomes stable (docs/technical/text-window.md).
+        std::shared_ptr<amg::textwin::TextTracker> text_tracker;
         std::shared_ptr<long long> text_tick = std::make_shared<long long>(0);
         if (std::getenv("AMG_TEXT_DUMP")) {
-            text_tracker = std::make_shared<amg::personal::TextTracker>();
+            text_tracker = std::make_shared<amg::textwin::TextTracker>();
             text_tracker->history = [text_tick](const std::string& t) {
                 std::string flat;
                 for (char c : t) flat += c == '\n' ? std::string(" / ") : std::string(1, c);
@@ -443,12 +460,9 @@ int main(int argc, char** argv) {
                 text_tracker->feed(*v.graphics->scene(), v.tick);
             };
         }
-#endif
         amg::Sampler sampler;  // AMG_SAMPLE=FILE (sampler.hpp)
         std::string error = vm.run();
-#ifdef AMG_PERSONAL
         if (text_tracker) text_tracker->finish();
-#endif
         if (!scene.empty() && !(vm.scene_queue.size() > 1 && vm.scene_done)) {
             // The scene that was running: with a list, the last one started (the earlier ones printed
             // their own DONE line).

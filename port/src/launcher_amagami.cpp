@@ -4,7 +4,6 @@
 
 #include "data_check.hpp"
 #include "datapath.hpp"
-#include "launcher_ui.hpp"
 #include "paths.hpp"
 #include "port_settings.hpp"
 #include "shortcut.hpp"
@@ -33,15 +32,22 @@ void fill_amagami_spec(ProjectSpec& spec, std::function<std::string(const std::s
     spec.read_setting = read;
     spec.write_setting = write;
 
-    spec.rows = [] {
+    spec.rows = [read] {
         std::vector<SettingRow> out;
         for (const port_settings::RowInfo& info : port_settings::all_rows()) out.push_back({info.key, info.label, info.values, info.names, info.index});
+        // The text window (docs/technical/text-window.md): a second window with the game's text, selectable, for looking
+        // words up. Read at the game's start, so it is a launcher row only, never in the in-game options.
+        out.push_back({"textwin", "Text window", {"off", "on"}, {"Off", "On"}, read("textwin") == "on" ? 1 : 0});
         return out;
     };
-    spec.set_row = [](const std::string& key, const std::string& value) { port_settings::set_value(key, value); };
-    spec.general_keys = {"ui_lang", "launcher", "updates", "splash"};
+    spec.set_row = [write](const std::string& key, const std::string& value) {
+        if (key == "textwin") write(key, value);
+        else port_settings::set_value(key, value);
+    };
+    spec.general_keys = {"ui_lang", "launcher", "updates", "splash", "textwin"};
+    spec.launcher_only_keys = {"textwin"};
     spec.display_keys = {"window", "uiscale", "render", "filter", "aspect", "brightness", "gamma", "vsync", "fps"};
-    spec.controls_keys = {"glyphs", "confirm", "fallback"};
+    spec.controls_keys = {"glyphs", "confirm", "fallback", "ffspeed", "ffmode", "cursorhide"};
 
     // The game's language: the layers found in the game's folder.
     spec.variant_key = "lang";
@@ -86,10 +92,6 @@ void fill_amagami_spec(ProjectSpec& spec, std::function<std::string(const std::s
     spec.updates.restart = [] { return updater::restart(); };
     spec.updates.page = update_check::PAGE;
 
-    // The windows that depend on the port's input module.
-    ProjectSpec* self = &spec;
-    spec.show_controls = [self](void* parent, void* inst) { launcher::show_controls(HWND(parent), HINSTANCE(inst), *self); };
-    spec.show_pad_mapping = [](void* parent, void* inst) { launcher::show_pad_mapping(HWND(parent), HINSTANCE(inst)); };
 }
 
 }  // namespace amg::launcher

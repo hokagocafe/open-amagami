@@ -1,8 +1,10 @@
 #include "shortcut.hpp"
 
+#ifdef _WIN32
 #include <objbase.h>
 #include <shlobj.h>
 #include <shobjidl.h>
+#endif
 
 #include <cstdint>
 #include <cstdlib>
@@ -53,6 +55,9 @@ std::vector<uint8_t> read_all(const fs::path& file) {
 std::string game_icon_file(const std::string& root) {
     std::error_code ec;
     const fs::path png = fs::u8path(root) / "sce_sys" / "icon0.png";
+#ifndef _WIN32
+    return !root.empty() && fs::exists(png, ec) ? fs::absolute(png, ec).u8string() : "";  // a .desktop file takes a PNG
+#endif
     const std::string games = paths::game_dir();
     if (root.empty() || games.empty() || !fs::exists(png, ec)) return "";
     const std::vector<uint8_t> file = read_all(png);
@@ -70,6 +75,7 @@ std::string game_icon_file(const std::string& root) {
     return fs::exists(out, ec) ? out.u8string() : "";
 }
 
+#ifdef _WIN32
 HICON load_game_icon(const std::string& root, int size) {
     const std::string file = game_icon_file(root);
     if (file.empty()) return nullptr;
@@ -154,5 +160,62 @@ std::string make_desktop_link(const std::string& name, const std::string& root, 
     result = lnk.u8string();
     return result;
 }
+
+#else  // the freedesktop way: a .desktop launcher
+
+namespace {
+
+fs::path program_file() {
+    std::error_code ec;
+    return fs::read_symlink("/proc/self/exe", ec);
+}
+
+std::string write_desktop_entry(const fs::path& file, const std::string& name, const std::string& root) {
+    const fs::path exe = program_file();
+    if (exe.empty()) return "the program's own file could not be found";
+    std::error_code ec;
+    fs::create_directories(file.parent_path(), ec);
+    std::ofstream out(file, std::ios::trunc);
+    out << "[Desktop Entry]\nType=Application\nName=" << name << "\nExec=\"" << exe.u8string() << "\"\nPath=" << exe.parent_path().u8string()
+        << "\nTerminal=false\nCategories=Game;\n";
+    const std::string icon = game_icon_file(root);
+    if (!icon.empty()) out << "Icon=" << icon << "\n";
+    out.close();
+    if (!out) return "the file could not be written";
+    fs::permissions(file, fs::perms::owner_exec, fs::perm_options::add, ec);  // desktops run only executable entries
+    return "";
+}
+
+}  // namespace
+
+// On Linux the menu entry plays the part of the shortcut beside the program: ~/.local/share/applications/<name>.desktop.
+std::string refresh_next_to_program(const std::string& name, const std::string& root) {
+    const char* home = std::getenv("HOME");
+    if (!home || std::getenv("AMG_DESKTOP_DIR")) return "";
+    const char* data = std::getenv("XDG_DATA_HOME");
+    const fs::path dir = data && *data ? fs::u8path(data) / "applications" : fs::u8path(home) / ".local/share/applications";
+    return write_desktop_entry(dir / "open-amagami.desktop", name, root);
+}
+
+std::string make_desktop_link(const std::string& name, const std::string& root, std::string& result) {
+    fs::path desktop;
+    if (const char* forced = std::getenv("AMG_DESKTOP_DIR"); forced && *forced) desktop = fs::u8path(forced);
+    else if (const char* home = std::getenv("HOME")) desktop = fs::u8path(home) / "Desktop";
+    std::error_code ec;
+    if (desktop.empty() || !fs::is_directory(desktop, ec)) {
+        result = "the desktop folder was not found";
+        return "";
+    }
+    const fs::path file = desktop / fs::u8path(name + ".desktop");
+    const std::string error = write_desktop_entry(file, name, root);
+    if (!error.empty()) {
+        result = error;
+        return "";
+    }
+    result = file.u8string();
+    return result;
+}
+
+#endif
 
 }  // namespace amg::shortcut

@@ -1,4 +1,4 @@
-open-amagami - play Amagami (PS Vita) on Windows from your own copy
+open-amagami - play Amagami (PS Vita) on Windows or Linux from your own copy
 =====================================================================
 
 You need your own copy of Amagami ebKore+ for PS Vita (PCSG00291), decrypted:
@@ -9,7 +9,7 @@ the game is in this download.
 
 HOW TO PLAY
 
-  1. Run amagami.exe. The launcher opens.
+  1. Run amagami.exe (on Linux: ./amagami). The launcher opens.
      (If Windows says "Windows protected your PC": More info, then Run anyway.)
   2. The launcher looks for your copy by itself (a Vita3K install, the desktop,
      the downloads): if it finds one, press the big button to use it. Otherwise
@@ -42,12 +42,15 @@ CONTROLS
   controls, pad mapping and the language of these windows.
   The same options are in the game's own menu: the last entry of the main menu,
   "Port options" (left and right turn the pages).
-  F11 or Alt+Enter: full screen.   Esc: quit.
+  Text window (launcher, General tab): the text on screen as plain text, to copy it or
+  look a word up (Ctrl+L). Options > Show history adds the lines read so far.
+  Tab: fast forward (held, or pressed once to turn on and off; its speed and mode are in
+  the Controls tab).   F11 or Alt+Enter: full screen.   Esc: quit.
   The window opens at 80 % of your screen and remembers its size and place.
 
 SAVES AND UPDATES
   Saves, settings and the game copy: the "portable-data" folder next to amagami.exe
-  (Game files tab, "Open saves folder"). Keep the program in a folder you can write to.
+  (on Linux: ~/.local/share/open-amagami; Game files tab, "Open saves folder"). Keep the program in a folder you can write to.
   If you used an earlier version, the first start copies your data from the old folders
   and asks whether to delete them.
   The launcher says when a new version is out ("Get the new version"): press it and

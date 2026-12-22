@@ -99,7 +99,7 @@ SettingRow row_of(const ProjectSpec& spec, const std::string& root, const std::s
     if (key == "ui_lang") {
         r.label = "Launcher language";
         r.values = {"", "en", "es", "ja"};
-        r.names = {"Automatic (Windows)", "English", "Español", "日本語"};
+        r.names = {"Automatic (system)", "English", "Español", "日本語"};
         const std::string current = spec.read_setting("ui_lang");
         for (size_t i = 0; i < r.values.size(); ++i)
             if (r.values[i] == current) r.index = int(i);
@@ -112,11 +112,15 @@ SettingRow row_of(const ProjectSpec& spec, const std::string& root, const std::s
 
 std::vector<std::string> general_of(const ProjectSpec& spec) {
     std::vector<std::string> keys = spec.general_keys;
-    if (!spec.rows) return keys;
-    for (const SettingRow& info : spec.rows()) {
-        auto named = [&](const std::vector<std::string>& v) { return std::find(v.begin(), v.end(), info.key) != v.end(); };
-        if (!named(spec.general_keys) && !named(spec.display_keys) && !named(spec.controls_keys)) keys.push_back(info.key);
-    }
+    if (spec.rows)
+        for (const SettingRow& info : spec.rows()) {
+            auto named = [&](const std::vector<std::string>& v) { return std::find(v.begin(), v.end(), info.key) != v.end(); };
+            if (!named(spec.general_keys) && !named(spec.display_keys) && !named(spec.controls_keys)) keys.push_back(info.key);
+        }
+    if (spec.in_game)
+        keys.erase(std::remove_if(keys.begin(), keys.end(), [&](const std::string& k) {
+                       return std::find(spec.launcher_only_keys.begin(), spec.launcher_only_keys.end(), k) != spec.launcher_only_keys.end();
+                   }), keys.end());
     return keys;
 }
 
@@ -140,7 +144,8 @@ std::string find_font() {
     if (const char* e = std::getenv("AMG_LAUNCHER_FONT"); e && *e) return e;
     std::error_code ec;
     for (const char* f : {"C:/Windows/Fonts/YuGothM.ttc", "C:/Windows/Fonts/YuGothR.ttc", "C:/Windows/Fonts/meiryo.ttc", "C:/Windows/Fonts/msgothic.ttc",
-                          "C:/Windows/Fonts/segoeui.ttf", "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"})
+                          "C:/Windows/Fonts/segoeui.ttf", "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+                          "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc", "/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc"})
         if (std::filesystem::exists(f, ec)) return f;
     return "";
 }
@@ -235,6 +240,7 @@ void write_dump(State& st) {
     st.settled = true;
     const char* path = std::getenv("AMG_LAUNCHER_DUMP");
     if (path && *path) st.core.write_dump(path);
+    if (std::getenv("AMG_LAUNCHER_DUMP_QUIT")) st.running = false;  // test hook: close once the state is written (tools/launcher_check.py)
     // Test hook: AMG_LAUNCHER_AUTOSTART presses Start by itself once the folder is usable (a check of what happens after the launcher closes).
     if (std::getenv("AMG_LAUNCHER_AUTOSTART") && st.core.view().start_enabled) {
         st.core.result = st.core.root;
@@ -454,8 +460,7 @@ void frame(State& st) {
         if (item(3, ui::tr("Controls"))) {
             rows_page(st, st.spec->controls_keys);
             ImGui::Spacing();
-            if (st.spec->show_controls && button("Controls...", 180.f * s)) st.spec->show_controls(nullptr, nullptr);
-            if (st.spec->show_pad_mapping && button("Pad mapping...", 180.f * s)) st.spec->show_pad_mapping(nullptr, nullptr);
+            if (st.spec->draw_controls) st.spec->draw_controls(s);
             ImGui::EndTabItem();
         }
         ImGui::EndTabBar();
@@ -558,6 +563,7 @@ std::string run_sdl(const ProjectSpec& spec, const std::string& root, bool* star
         SDL_PushEvent(&e);
     };
     st.core.check_for_update();
+    if (const char* t = std::getenv("AMG_LAUNCHER_TAB")) st.tab_request = std::atoi(t);  // test hook: open on that tab (0..3)
     st.core.recheck();
 
     while (st.running) {

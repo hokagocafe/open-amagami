@@ -1,6 +1,10 @@
 #include "ui_text.hpp"
 
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <cstdlib>
+#endif
 
 #include <unordered_map>
 
@@ -199,7 +203,7 @@ const Row ROWS[] = {
     {"Add English patch...", "Añadir parche en inglés...", "英語パッチを追加..."},
     {"Pad mapping...", "Mapeo de mando...", "パッドの割り当て..."},
     {"Launcher language", "Idioma del lanzador", "ランチャーの言語"},
-    {"Automatic (Windows)", "Automático (Windows)", "自動(Windows)"},
+    {"Automatic (system)", "Automático (sistema)", "自動(システム)"},
     {"This copy's own (English)", "El de esta copia (inglés)", "このコピーのもの(英語)"},
     {"Original (Japanese)", "Original (japonés)", "オリジナル(日本語)"},
     {"English (fan patch)", "Inglés (parche de fans)", "英語(ファンパッチ)"},
@@ -211,6 +215,12 @@ const Row ROWS[] = {
     {"The program cannot write in its own folder:\n{0}\n\nYour settings and saves would be lost. Move the program folder somewhere you can write to (for example Documents or the Desktop) and start it again.",
      "El programa no puede escribir en su propia carpeta:\n{0}\n\nSe perderían tus ajustes y partidas. Mueve la carpeta del programa a un lugar donde puedas escribir (por ejemplo Documentos o el Escritorio) y ábrelo otra vez.",
      "プログラムは自分のフォルダーに書き込めません:\n{0}\n\n設定とセーブデータが失われます。書き込める場所(ドキュメントやデスクトップなど)にプログラムのフォルダーを移動して、もう一度起動してください。"},
+    {"This computer's graphics driver does not offer OpenGL 3.3, which this version needs to draw the game.\n\nUpdate the graphics driver and start the program again. Version 0.3 of the program still works without it, from the releases page. Please report the problem there, with the line below.\n\n{0}",
+     "El controlador gráfico de este equipo no ofrece OpenGL 3.3, que esta versión necesita para dibujar el juego.\n\nActualiza el controlador gráfico y vuelve a abrir el programa. La versión 0.3 del programa funciona sin él; está en la página de versiones. Por favor, informa del problema allí, con la línea de abajo.\n\n{0}",
+     "このパソコンのグラフィックドライバーは OpenGL 3.3 に対応していません。このバージョンはゲームの描画にそれが必要です。\n\nグラフィックドライバーを更新して、もう一度起動してください。バージョン 0.3 はそれなしでも動きます(リリースページにあります)。下の行を添えて、そこで問題を報告してください。\n\n{0}"},
+    {"The program cannot write in its data folder:\n{0}\n\nYour settings and saves would be lost. Check that this folder can be written to (its owner and permissions), or put an empty file named portable.txt next to the program to keep everything beside it, and start it again.",
+     "El programa no puede escribir en su carpeta de datos:\n{0}\n\nSe perderían tus ajustes y partidas. Comprueba que se pueda escribir en esa carpeta (su dueño y permisos), o pon un archivo vacío llamado portable.txt junto al programa para guardar todo ahí, y ábrelo otra vez.",
+     "プログラムはデータフォルダーに書き込めません:\n{0}\n\n設定とセーブデータが失われます。このフォルダーに書き込めるか(所有者と権限)を確認するか、プログラムの隣に portable.txt という空のファイルを置いてすべてをそこに保存するようにして、もう一度起動してください。"},
     {"Earlier versions kept your settings, saves and game copy in other folders of this computer:\n{0}\n{1}\n\nThey are being copied next to this program now. It can take a minute; press OK to begin.",
      "Las versiones anteriores guardaban tus ajustes, partidas y copia del juego en otras carpetas de este equipo:\n{0}\n{1}\n\nSe copian ahora junto a este programa. Puede tardar un minuto; pulsa Aceptar para empezar.",
      "以前のバージョンは設定、セーブデータ、ゲームのコピーをこのパソコンの別のフォルダーに保存していました:\n{0}\n{1}\n\nこれからこのプログラムの隣にコピーします。1分ほどかかります。OKを押すと始まります。"},
@@ -298,7 +308,9 @@ const Row ROWS[] = {
     {"Button pictures", "Imágenes de los botones", "ボタンの絵"},
     {"Confirm button", "Botón de aceptar", "決定ボタン"},
     {"Unknown pad", "Mando desconocido", "不明なパッド"},
+    {"Hide idle cursor", "Ocultar el cursor inactivo", "カーソルを隠す"},
     {"Splash screen", "Pantalla de inicio", "スプラッシュ画面"},
+    {"Text window", "Ventana de texto", "テキストウィンドウ"},
     {"Launcher at start", "Lanzador al iniciar", "起動時のランチャー"},
     {"Check for updates", "Buscar actualizaciones", "更新の確認"},
     {"Window colours", "Colores de la ventana", "ウィンドウの配色"},
@@ -321,6 +333,9 @@ const Row ROWS[] = {
     {"East", "Derecha", "右"},
     {"On", "Sí", "オン"},
     {"Off", "No", "オフ"},
+    {"After 3 seconds", "A los 3 segundos", "3秒後"},
+    {"After 10 seconds", "A los 10 segundos", "10秒後"},
+    {"Never", "Nunca", "隠さない"},
     {"Show", "Mostrar", "表示"},
     {"Skip (Shift shows it)", "Omitir (Mayús lo muestra)", "表示しない(Shiftで表示)"},
     // --- importing the game and the English patch ------------------------------------------------------------------
@@ -383,11 +398,24 @@ void init(const std::string& setting) {
     } else if (setting == "en") {
         g_lang = Lang::En;
     } else {
+#ifdef _WIN32
         switch (PRIMARYLANGID(GetUserDefaultUILanguage())) {
             case LANG_SPANISH: g_lang = Lang::Es; break;
             case LANG_JAPANESE: g_lang = Lang::Ja; break;
             default: g_lang = Lang::En; break;
         }
+#else
+        // The POSIX locale variables, in their order of precedence (LANGUAGE is a list; its first entry counts).
+        g_lang = Lang::En;
+        for (const char* name : {"LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"}) {
+            const char* value = std::getenv(name);
+            if (!value || !*value) continue;
+            const std::string v(value);
+            if (v.rfind("es", 0) == 0) g_lang = Lang::Es;
+            else if (v.rfind("ja", 0) == 0) g_lang = Lang::Ja;
+            break;
+        }
+#endif
     }
 }
 
@@ -410,6 +438,7 @@ std::string fmt(const std::string& english, std::initializer_list<std::string> v
     return text;
 }
 
+#ifdef _WIN32
 // UTF-8 as it is; a byte that is not part of a valid sequence is taken as in the system code page (a path the program got from
 // the system in that code page, put into a message).
 std::wstring wide(const std::string& text) {
@@ -445,6 +474,55 @@ std::string narrow(const std::wstring& text) {
     WideCharToMultiByte(CP_UTF8, 0, text.data(), int(text.size()), out.data(), n, nullptr, nullptr);
     return out;
 }
+
+#else
+// UTF-8 to UTF-32 (wchar_t is 32 bits here); a byte that is not part of a valid sequence becomes U+FFFD.
+std::wstring wide(const std::string& text) {
+    std::wstring out;
+    out.reserve(text.size());
+    size_t i = 0;
+    while (i < text.size()) {
+        const unsigned char c = (unsigned char)text[i];
+        const size_t length = c < 0x80 ? 1 : (c >> 5) == 6 ? 2 : (c >> 4) == 14 ? 3 : (c >> 3) == 30 ? 4 : 0;
+        bool valid = length != 0 && i + length <= text.size();
+        for (size_t k = 1; valid && k < length; ++k) valid = ((unsigned char)text[i + k] & 0xC0) == 0x80;
+        if (!valid) {
+            out.push_back(wchar_t(0xFFFD));
+            ++i;
+            continue;
+        }
+        unsigned long code = length == 1 ? c : length == 2 ? (c & 0x1F) : length == 3 ? (c & 0x0F) : (c & 0x07);
+        for (size_t k = 1; k < length; ++k) code = (code << 6) | ((unsigned char)text[i + k] & 0x3F);
+        out.push_back(wchar_t(code));
+        i += length;
+    }
+    return out;
+}
+
+std::string narrow(const std::wstring& text) {
+    std::string out;
+    out.reserve(text.size());
+    for (wchar_t w : text) {
+        const unsigned long c = (unsigned long)w;
+        if (c < 0x80) {
+            out.push_back(char(c));
+        } else if (c < 0x800) {
+            out.push_back(char(0xC0 | (c >> 6)));
+            out.push_back(char(0x80 | (c & 0x3F)));
+        } else if (c < 0x10000) {
+            out.push_back(char(0xE0 | (c >> 12)));
+            out.push_back(char(0x80 | ((c >> 6) & 0x3F)));
+            out.push_back(char(0x80 | (c & 0x3F)));
+        } else {
+            out.push_back(char(0xF0 | (c >> 18)));
+            out.push_back(char(0x80 | ((c >> 12) & 0x3F)));
+            out.push_back(char(0x80 | ((c >> 6) & 0x3F)));
+            out.push_back(char(0x80 | (c & 0x3F)));
+        }
+    }
+    return out;
+}
+#endif
 
 std::wstring wtr(const std::string& english) { return wide(tr(english)); }
 

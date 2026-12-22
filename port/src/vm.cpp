@@ -361,7 +361,8 @@ void insert_code(std::vector<Instr>& code, size_t at, const std::vector<Instr>& 
 // screen"). Three calls are inserted into MainMenu, found by their shape, not by offsets:
 //   makeMenu:   before `CommandMenu.new(items, ...)`:   items = PortHooks.mainItems(self.menuCom, items)
 //               after `self.menu = ...`:                PortHooks.mainMenu(self.menu)
-//   scriptMain: after `choice = self.menuCom[self.cursor]`: PortHooks.mainSelect(choice, self.menu)
+//   scriptMain: after `choice = self.menuCom[self.cursor]`: choice = PortHooks.mainSelect(choice, self.menu, ...)
+//               (it answers the command the game's menu goes on with: 0, New game, for the developer menu's entry)
 // If any of them is not found nothing is patched, so the game's menu stays as it is. The player's data is patched in
 // memory only; nothing of it is written.
 void VM::patch_main_menu(ClassObj* cls) {
@@ -426,7 +427,7 @@ void VM::patch_main_menu(ClassObj* cls) {
     const Instr push_option = option_header >= 0 && main_header >= 0 ? Instr{0x22, option_header, 0} : Instr{0x25, 0, 0};
     const Instr push_main = option_header >= 0 && main_header >= 0 ? Instr{0x22, main_header, 0} : Instr{0x25, 0, 0};
     insert_code(sm, at_choice + 1, {{0x51, hooks, 0}, {0x22, choice, 0}, {0x20, menu, 0}, push_option, push_main,
-                                    {0x32, 4, main_select}, {0x05, 0, 0}});
+                                    {0x32, 4, main_select}, {0x23, choice, 0}});
     insert_code(mk, at_menu + 1, {{0x51, hooks, 0}, {0x20, menu, 0}, {0x32, 1, main_menu}, {0x05, 0, 0}});
     insert_code(mk, at_new, {{0x51, hooks, 0}, {0x20, menu_com, 0}, {0x22, items, 0}, {0x32, 2, main_items}, {0x23, items, 0}});
 }
@@ -723,8 +724,11 @@ void Thread::body() {
         const std::vector<std::string>& tr = t.trace;
         for (size_t i = tr.size(); i-- > 0;) where += "\n    at " + tr[i];
         if (label != "main") {
-            // A thread that dies does not stop the game (hypothesis: the shipped Music.fade(0, 0) divides by zero
-            // in its thread and the scene goes on). It is counted and shown, not fatal.
+            // A thread that dies does not stop the game. FIDELITY: read 0x8106B22A (the scheduler, d1-misc.md 1.1): on
+            // error code 2 the Vita sends System.println(error) and drops that thread; the other threads and the frame go
+            // on (the shipped Music.fade(0, 0) divides by zero in its thread and the scene goes on). Counted and shown.
+            // The Vita treats the main thread the same way (a frozen scene); the port stops there on purpose, as the
+            // tests' signal and the window's crash report (d1-misc.md 1.2).
             vm->thread_errors.push_back(describe(*vm, t.value) + (tr.empty() ? "" : " @ " + tr.back()));
             std::fprintf(stderr, "thread ended by an uncaught exception: %s%s\n", describe(*vm, t.value).c_str(), where.c_str());
         } else {

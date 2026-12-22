@@ -1,7 +1,6 @@
 #include "data_check.hpp"
 
-#include <windows.h>
-#include <bcrypt.h>
+#include "sha256.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -25,25 +24,17 @@ namespace {
 // SHA-256 of whatever `feed` hands over in pieces (it returns the bytes it wrote, 0 at the end), as lower-case hex.
 template <class Feed>
 std::string sha256_of(Feed&& feed) {
-    BCRYPT_ALG_HANDLE alg = nullptr;
-    BCRYPT_HASH_HANDLE hash = nullptr;
+    Sha256 hash;
+    std::vector<char> buffer(1 << 20);
+    for (size_t got; (got = feed(buffer.data(), buffer.size())) > 0;) hash.update(buffer.data(), got);
+    unsigned char digest[32];
+    hash.finish(digest);
     std::string hex;
-    if (BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, nullptr, 0) == 0 &&
-        BCryptCreateHash(alg, &hash, nullptr, 0, nullptr, 0, 0) == 0) {
-        std::vector<char> buffer(1 << 20);
-        for (size_t got; (got = feed(buffer.data(), buffer.size())) > 0;)
-            BCryptHashData(hash, reinterpret_cast<PUCHAR>(buffer.data()), ULONG(got), 0);
-        unsigned char digest[32];
-        if (BCryptFinishHash(hash, digest, sizeof digest, 0) == 0) {
-            char two[3];
-            for (unsigned char byte : digest) {
-                std::snprintf(two, sizeof two, "%02x", byte);
-                hex += two;
-            }
-        }
+    char two[3];
+    for (unsigned char byte : digest) {
+        std::snprintf(two, sizeof two, "%02x", byte);
+        hex += two;
     }
-    if (hash) BCryptDestroyHash(hash);
-    if (alg) BCryptCloseAlgorithmProvider(alg, 0);
     return hex;
 }
 

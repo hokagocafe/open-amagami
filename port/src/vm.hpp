@@ -8,6 +8,7 @@
 #include <cmath>
 #include <condition_variable>
 #include <set>
+#include <typeinfo>
 #include <unordered_set>
 #include <cstdint>
 #include <functional>
@@ -273,11 +274,17 @@ struct VM {
     // Scenes run one after another in one process (`--scene-list FILE`): the boot is most of a scene's cost.
     std::vector<std::string> scene_queue;
     int64_t scene_budget = 0;  // instruction budget of each scene of the queue
+    const std::type_info* stub_type = nullptr;  // the type of the headless stubs (natives.cpp), so --list-prims can tell them apart
     std::set<std::string> stub_hits;  // "Class.index" of every stubbed primitive that ran (test harness report)
     bool scene_chain = false;               // --chain: let the chain of events go on until it ends
     std::vector<std::string> chain_names;   // the events the chain went through, in order
     std::string scene_name;
     bool scene_started = false, scene_done = false;
+    // The developer menu (B-8b): armed by its main-menu entry until the prologue's map answers it; used once it was armed
+    // in this run (from then on execEvent runs names that have no EventNode, natives.cpp).
+    bool debug_menu_armed = false, debug_menu_used = false;
+    bool debug_menu_exit = false;  // the menu's last pick was its "exit" entry (Debug_choice)
+    std::string debug_pick;        // the scene picker's answer, run when the menu's chain ends (B-8d)
     std::string save_dir;  // empty: AMG_SAVE_DIR, else %APPDATA%\open-amagami\save (Windows) or ./save
     std::unordered_map<std::string, std::shared_ptr<ClassSource>> sources;
     std::unordered_map<std::string, std::shared_ptr<ClassObj>> classes;
@@ -341,7 +348,8 @@ struct VM {
     struct Touch {
         bool down = false, drag_active = false;
         double x = 0, y = 0, press_x = 0, press_y = 0;
-        int64_t press_tick = 0, tap_tick = -100;
+        int64_t press_tick = 0, tap_tick = -100, tap_seen = -100;  // tap_seen: the frame the tap was first answered
+        int64_t tap2_tick = -100;  // a second tap within 30 frames and 16 units of the first: a double tap (checkTap2)
         double tap_x = 0, tap_y = 0;
         int drag_id = 0, ended_id = 0, next_id = 1;
         void cancel() {
@@ -350,6 +358,8 @@ struct VM {
             drag_id = 0;
             ended_id = 0;
             tap_tick = -100;
+            tap_seen = -100;
+            tap2_tick = -100;
         }
         void update(bool now_down, double nx, double ny, int64_t tick) {
             if (now_down && !down) {
@@ -367,7 +377,9 @@ struct VM {
                     drag_active = false;
                     ended_id = drag_id;
                 } else if (tick - press_tick <= 40) {
+                    if (tick - tap_tick <= 30 && std::hypot(nx - tap_x, ny - tap_y) <= 16.0) tap2_tick = tick;
                     tap_tick = tick;
+                    tap_seen = -100;
                     tap_x = nx;
                     tap_y = ny;
                 }

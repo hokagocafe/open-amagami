@@ -13,6 +13,8 @@
 
 namespace amg::paths {
 
+// The playable program calls this first: off Windows its data goes to the user's data folder (paths.cpp).
+void use_user_folder();
 std::string exe_dir();   // the folder of the running program ("" if unknown)
 std::string config_file();  // config.ini
 std::string save_dir();

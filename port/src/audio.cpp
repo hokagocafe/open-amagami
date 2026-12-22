@@ -476,8 +476,9 @@ bool AudioEngine::music_busy() {
 void AudioEngine::ambience_play(int number) {
     {
         auto load = [this, number]() -> std::shared_ptr<AdxStream> {
+            // FIDELITY: read 0x81006F02 and its table 0x810A84BC = {-1, 0, 1, ..., 8}: 0 stops, n plays SOUND.CPK entry n - 1.
             if (number < 1) return nullptr;
-            return vita_track(vita_ambience_dir_, vita_ambience_cpk_, vita_ambience_entries_, number - 1);  // ENV0001 is entry 0 (hypothesis)
+            return vita_track(vita_ambience_dir_, vita_ambience_cpk_, vita_ambience_entries_, number - 1);
         };
         auto start = [this](const std::shared_ptr<AdxStream>& s) {
             ambience_voice_.stream = s;
@@ -522,7 +523,7 @@ void AudioEngine::ambience_pause(bool paused) {
 }
 void AudioEngine::ambience_volume(int volume) {
     std::lock_guard<std::mutex> lk(mutex_);
-    ambience_voice_.gain = std::max(0, std::min(100, volume)) / 100.0;
+    ambience_voice_.gain = std::max(0, volume) / 100.0;  // FIDELITY: read 0x81006F8A (A9): no upper clamp
 }
 
 bool AudioEngine::load_se_bank(int bank, SeBank& out) {
@@ -768,16 +769,25 @@ void AudioEngine::voice_play(int device, int channel, int number, int volume) {
     }
     if (log) std::fprintf(stderr, "  -> speaker %d line %d, %zu samples\n", speaker, line, pcm ? pcm->size() : size_t(0));
     std::lock_guard<std::mutex> lk(mutex_);
-    VoiceChannel& c = voices_[channel & 1][std::min(device, VOICE_DEVICES - 1)];
+    const int slot = std::min(device, VOICE_DEVICES - 1);
+    if ((channel & 1) == 1) {
+        // FIDELITY: read 0x8107DC20 (A6): play2Prim stops the last device's play2 first, unless the device is 0.
+        if (device != 0 && last_play2_ >= 0) voices_[1][last_play2_].active = false;
+        last_play2_ = slot;
+    }
+    VoiceChannel& c = voices_[channel & 1][slot];
+    c.cursor = (channel & 1) == 0 ? 0 : -1;
+    c.level = -1;
     c.active = pcm && !pcm->empty();
     c.paused = false;
     if (!c.active) return;
+    if ((channel & 1) == 0) last_voice_ = {last_voice_.serial + 1, device, number, volume};
     c.v = EffectVoice();
     c.v.pcm = pcm;
     c.slp = slp;
     // The HCA voices decode at 48000 Hz (confirmed on real files, docs/technical/vita-cpk-format.md).
     c.v.step = 48000.0 / double(AUDIO_RATE);
-    c.v.gain = std::max(0, std::min(100, volume)) / 100.0;
+    c.v.gain = std::max(0, volume) / 100.0;  // FIDELITY: read (A9): no upper clamp
 }
 
 void AudioEngine::voice_stop(int speaker, int channel) {
@@ -795,7 +805,7 @@ void AudioEngine::voice_stop_all(int channel) {
 void AudioEngine::voice_volume(int speaker, int channel, int volume) {
     std::lock_guard<std::mutex> lk(mutex_);
     if (speaker >= 0)
-        voices_[channel & 1][std::min(speaker, VOICE_DEVICES - 1)].v.gain = std::max(0, std::min(100, volume)) / 100.0;
+        voices_[channel & 1][std::min(speaker, VOICE_DEVICES - 1)].v.gain = std::max(0, volume) / 100.0;  // A9: no upper clamp
 }
 
 void AudioEngine::voice_pause(int speaker, bool paused) {
@@ -804,15 +814,38 @@ void AudioEngine::voice_pause(int speaker, bool paused) {
     if (speaker >= 0) voices_[0][std::min(speaker, VOICE_DEVICES - 1)].paused = paused;
 }
 
+AudioEngine::VoiceStart AudioEngine::last_voice() {
+    std::lock_guard<std::mutex> lk(mutex_);
+    return last_voice_;
+}
+
 int AudioEngine::mouth_level(int speaker) {
     std::lock_guard<std::mutex> lk(mutex_);
     if (speaker < 0) return -1;
     const VoiceChannel& c = voices_[0][std::min(speaker, VOICE_DEVICES - 1)];
     if (!c.active || !c.slp) return -1;
-    // One .slp byte per 1/60 s: 800 samples of the 48 kHz HCA.
-    size_t at = size_t(c.v.position) / 800;
-    if (at >= c.slp->size()) return -1;
-    return uint8_t((*c.slp)[at]) & 3;
+    return c.level;
+}
+
+// FIDELITY: read 0x8107DB4C (d1-audio-stage.md "Lip sync", A4): once per game frame, not by the played samples; a byte
+// with bit 7 gives the level (3 becomes cursor % 3), a byte without it, or the end of the track, ends the line's mouth.
+void AudioEngine::lip_step() {
+    std::lock_guard<std::mutex> lk(mutex_);
+    for (VoiceChannel& c : voices_[0]) {
+        if (c.paused) continue;
+        if (c.active && c.slp && c.cursor >= 0 && size_t(c.cursor) < c.slp->size()) {
+            const uint8_t b = uint8_t((*c.slp)[size_t(c.cursor)]);
+            if (b & 0x80) {
+                c.level = b & 3;
+                if (c.level == 3) c.level = c.cursor % 3;
+                ++c.cursor;
+            } else {
+                c.cursor = c.level = -1;
+            }
+        } else {
+            c.cursor = c.level = -1;
+        }
+    }
 }
 
 // The Vita answers max(slp bytes - 18, 12) (0x810073D4; binder method 0x24 is the lip-sync track's byte size, one
@@ -927,7 +960,13 @@ void install_audio(VM& vm, AudioEngine* engine) {
         return !(v.tag == Tag::Nil || v.tag == Tag::False || (v.tag == Tag::Int && v.i == 0));
     };
     // Music: setup(track) prepares, playPrim(track) starts, stopPrim, pause(flag), setVolumePrim(0..100), isBusy.
-    prim("Music", 0, [](VM&, Thread&, std::vector<Value>& st, size_t b, Method&) { return st[b]; });
+    // FIDELITY: read 0x810056D8 (d1-audio-stage.md A1): setup(n) stops the current track and starts track n paused (a track
+    // of -1 in the table only stops); the script's play then restarts it. The pause asked here is kept while it loads.
+    prim("Music", 0, [engine, arg_int](VM&, Thread&, std::vector<Value>& st, size_t b, Method&) -> Value {
+        engine->music_play(arg_int(st, b, 0));
+        engine->music_pause(true);
+        return st[b];
+    });
     prim("Music", 1, [engine, arg_int](VM& vm, Thread&, std::vector<Value>& st, size_t b, Method&) -> Value {
         if (std::getenv("AMG_VOICE_LOG")) std::fprintf(stderr, "music asked: track %lld at tick %lld\n", (long long)arg_int(st, b, 0), (long long)vm.tick);
         engine->music_play(arg_int(st, b, 0));
@@ -948,9 +987,9 @@ void install_audio(VM& vm, AudioEngine* engine) {
         engine->music_volume(arg_int(st, b, 0));
         return st[b];
     });
-    prim("Music", 5, [engine](VM&, Thread&, std::vector<Value>&, size_t, Method&) -> Value {
-        return Value::boolean(engine->music_busy());
-    });
+    // FIDELITY: read 0x810057FA (d1-audio-stage.md A2): isBusy always answers false on the Vita (only Music.wait calls it,
+    // and no script calls that).
+    prim("Music", 5, [](VM&, Thread&, std::vector<Value>&, size_t, Method&) -> Value { return Value::boolean(false); });
     // Sound: playPrim(number) is the ambience loop; loadSE(bank) and playSEPrim(note, volume) are the effects.
     prim("Sound", 0, [engine, arg_int](VM&, Thread&, std::vector<Value>& st, size_t b, Method&) -> Value {
         engine->se_load(arg_int(st, b, 0));

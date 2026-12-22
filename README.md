@@ -5,12 +5,14 @@
 <h1 align="center">open-amagami</h1>
 
 <p align="center">
-  Play <i>Amagami</i> (PS Vita) on your Windows PC, from your own copy of the game.<br>
+  Play <i>Amagami</i> (PS Vita) on your Windows or Linux PC, from your own copy of the game.<br>
   A free, non-profit fan project · <a href="https://hokagocafe.com">hokagocafe.com</a>
 </p>
 
 <p align="center">
   <a href="https://github.com/hokagocafe/open-amagami/releases/latest/download/open-amagami-windows-x64.zip"><b>⬇ Download for Windows</b></a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/hokagocafe/open-amagami/releases/latest/download/open-amagami-linux-x64.zip"><b>⬇ Download for Linux</b></a>
   &nbsp;·&nbsp;
   <a href="https://github.com/hokagocafe/open-amagami/releases">All versions</a>
   &nbsp;·&nbsp;
@@ -28,7 +30,7 @@
 
 ---
 
-**open-amagami** runs the PS Vita version of *Amagami ebKore+* natively on Windows: no emulator, sharp at any window size, with a
+**open-amagami** runs the PS Vita version of *Amagami ebKore+* natively on Windows and Linux: no emulator, sharp at any window size, with a
 gamepad, the keyboard or the mouse. It is a new program that reads the game's own files from **your copy** of the game.
 
 > **Nothing of the game is included here or in the download** (no pictures, sound, script or text). You need your own copy of the
@@ -37,7 +39,8 @@ gamepad, the keyboard or the mouse. It is a new program that reads the game's ow
 
 ## What you need
 
-- A PC with **Windows 10 or 11**.
+- A PC with **Windows 10 or 11**, or **Linux** (64-bit, glibc 2.35 or newer: Ubuntu 22.04, Fedora 36, Debian 12, Arch and later)
+  with OpenGL 3.3.
 - **Your own copy of *Amagami ebKore+* for PS Vita** (`PCSG00291`), decrypted: the game's folder as a decrypted dump has it
   (`AMAGAMI.IMG`, `SCENARIO.CPK`, `graph`, `sound` and the executable), or a Vita3K install. The Japanese original and the English
   fan translation v1.1 both work, including the executable supplied with that translation. The program checks the copy and tells
@@ -139,8 +142,15 @@ takes `--yes`, `--no`, `--import` or `--in-place` for it.
 
 **Can I have the launcher dark?** It follows the system's light or dark setting; **General → Window colours** forces light or dark.
 
-**The launcher window does not open or looks wrong.** It draws with SDL3. If it cannot start, the program opens the older Windows
-launcher by itself; you can also choose it by adding the line `launcher_ui=win32` to `config.ini` in `portable-data`.
+**How do I play on Linux?** Unpack `open-amagami-linux-x64.zip` and run `./amagami` in its folder (it carries its own SDL3). The
+steps are the same as on Windows, with `amagami` for `amagami.exe`. Saves, settings and the game copy go to
+`~/.local/share/open-amagami` (or `$XDG_DATA_HOME/open-amagami`); a `portable.txt` beside the program keeps them in
+`portable-data` instead. The shortcut it makes is an `Amagami.desktop` file. The update check and the download use the
+system's `curl`. The text window (an option in the launcher) needs a Japanese font: Noto Sans CJK, which most distributions
+package (`noto-fonts-cjk`, `fonts-noto-cjk` or `google-noto-sans-cjk-fonts`); `AMG_TEXTWIN_FONT=FILE` names another one.
+
+**The launcher window does not open or looks wrong.** It draws with SDL3. The game needs OpenGL 3.3; on an old or virtual machine
+without it, the program says so and stops. Please open an issue with the message.
 
 **A check is red.** Read the line under it: it says what is missing or unreadable. The most common case is a copy that is still
 encrypted; the program can only use a decrypted one. If the sound line warns, part of the copy's sound files are missing and the
@@ -159,17 +169,17 @@ rough edges, and tell us about them.
 
 ## For developers
 
-The engine is C++ (64-bit, Windows), with SDL3 for gamepads and Direct3D 11 for drawing. You need Visual Studio's C++ tools (the
-64-bit toolchain), CMake and Ninja:
+The engine is C++17, with SDL3 for the window, sound and gamepads and OpenGL 3.3 for drawing; Linux is the main platform and the
+Windows program is cross-built from it with MinGW-w64. On Linux, with SDL3, CMake and Ninja installed:
 
-```bat
-call "...\VC\Auxiliary\Build\vcvarsall.bat" x64
-cmake -S port -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build
+```sh
+cmake -S port -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build                  # build/amagami
+cmake -S port -B build-win -G Ninja -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_TOOLCHAIN_FILE="$PWD/port/cmake/mingw-x64.cmake" && cmake --build build-win             # build-win/amagami.exe
 ```
 
-CMake downloads SDL3 (checked against a fixed SHA-256) the first time. The result is `build/amagami.exe`, with `skins/`, `script/`,
-`art/` and `data/` copied beside it. Every release zip is built by the workflow in `.github/workflows` from the tagged source, and its
+The Linux program finds `skins/`, `script/`, `art/` and `data/` in `port/`. For Windows, CMake downloads SDL3 (checked against a
+fixed SHA-256) the first time and copies those folders and `SDL3.dll` beside `amagami.exe`; Visual Studio's tools also build it. Every release zip is built by the workflow in `.github/workflows` from the tagged source, and its
 SHA-256 is published with it.
 
 | Folder | What |

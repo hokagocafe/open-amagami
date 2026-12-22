@@ -97,9 +97,17 @@ public:
     void voice_volume(int speaker, int channel, int volume);
     void voice_pause(int speaker, bool paused);
     int voice_length(int speaker, int number);  // in 1/60 s
+    // The last line started on channel 0 (the text window's history keeps it with its text and replays it on channel 1).
+    struct VoiceStart {
+        uint64_t serial = 0;  // grows by one with every line started
+        int device = -1, number = -1, volume = 100;
+    };
+    VoiceStart last_voice();
     // Lip sync: while a line plays on channel 0 for `speaker`, the mouth level 0..2 (closed, half,
     // open) from its lip-sync track at the current play position; -1 when nothing is playing.
     int mouth_level(int speaker);
+    // Advances every voice's lip-sync cursor by one byte: once per game frame (Graphics::lip_step).
+    void lip_step();
 
     // Called from the audio device thread (or by the test dump): fills `frames` stereo frames.
     void render(int16_t* out, size_t frames);
@@ -124,7 +132,8 @@ private:
     struct VoiceChannel {
         EffectVoice v;
         bool active = false, paused = false;
-        std::shared_ptr<std::string> slp;  // lip-sync track, one byte per 400 samples
+        std::shared_ptr<std::string> slp;  // lip-sync track, one byte per game frame
+        int cursor = -1, level = -1;       // the Vita's slot +0x24 and +0x28
     };
     // One channel per device: the Vita clamps a device to 37 (0x810071CC), so devices 0 to 37.
     static constexpr int VOICE_DEVICES = 38;
@@ -132,6 +141,8 @@ private:
     // Devices 15 to 37 all read speaker 15's archive, line n + T[d-15], back to T[d-15] at T[d-14]: the table
     // at 0x810A85F4 in the Vita executable and the word after it (d1-audio-stage.md A5).
     int64_t voice_offsets_[24] = {};
+    VoiceStart last_voice_;
+    int last_play2_ = -1;  // the device of the last play2: the Vita keeps one at a time (A6)
     bool voice_offsets_ok_ = false;
     // The (speaker, line) a device's line `number` plays; false when the device has none.
     bool voice_source(int device, int number, int& speaker, int& line) const;

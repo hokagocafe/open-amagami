@@ -1,9 +1,13 @@
 #include "port_settings.hpp"
 
+#include <cstdlib>
 #include <cstring>
 #ifdef _WIN32
 #include <windows.h>
+#else
+#include <iconv.h>
 #endif
+#include <algorithm>
 #include <map>
 #include <vector>
 
@@ -36,8 +40,9 @@ struct Tab {
 const std::vector<Tab>& tab_table() {
     static const std::vector<Tab> table = {
         {"Display", "画面", {"window", "uiscale", "render", "filter", "aspect", "brightness", "gamma", "vsync"}},
-        {"Controls", "操作", {"glyphs", "confirm", "fallback"}},
+        {"Controls", "操作", {"glyphs", "confirm", "fallback", "ffspeed", "ffmode", "cursorhide"}},
         {"System", "システム", {"fps", "splash", "launcher", "updates"}},
+        {"Developer", "開発", {"devmenu", "gamedebug"}},
     };
     return table;
 }
@@ -57,6 +62,15 @@ const std::vector<Row>& rows() {
          "ボタンの絵", {"自動", "PS", "Xbox", "キーボード"}},  // full-width Latin is wide on this layer: "PlayStation" overflows
         {"confirm", "Confirm button", {"auto", "south", "east"},
          {"Auto", "South", "East"}, "決定ボタン", {"自動", "下", "右"}},
+        // Fast forward (Tab, or the pad's button bound to it): how fast, and whether Tab is held or pressed once to turn it
+        // on and again to turn it off.
+        {"ffspeed", "Fast forward speed", {"max", "2", "4", "8"}, {"As fast as possible", "2x", "4x", "8x"},
+         "早送りの速さ", {"最大", "2倍", "4倍", "8倍"}},
+        {"ffmode", "Fast forward key", {"hold", "toggle"}, {"Hold", "Press to turn on and off"},
+         "早送りキー", {"押している間", "押すたびに切替"}},
+        // The mouse cursor hides itself after this long without mouse motion (it comes back when the mouse moves).
+        {"cursorhide", "Hide idle cursor", {"3", "10", "off"}, {"After 3 seconds", "After 10 seconds", "Never"},
+         "カーソルを隠す", {"3秒後", "10秒後", "隠さない"}},
         {"fallback", "Unknown pad", {"playstation", "xbox"}, {"PlayStation", "Xbox"}, "不明なパッド", {"PS", "Xbox"}},
         {"window", "Window mode", {"windowed", "fullscreen"}, {"Windowed", "Full screen"},
          "ウィンドウ表示", {"ウィンドウ", "全画面"}},
@@ -68,6 +82,10 @@ const std::vector<Row>& rows() {
         {"splash", "Splash screen", {"on", "off"}, {"On", "Off"}, "起動ロゴ", {"オン", "オフ"}},
         {"launcher", "Launcher at start", {"show", "skip"}, {"Show", "Skip (Shift shows it)"}, "起動時のランチャー", {"表示", "省略"}},
         {"updates", "Check for updates", {"on", "off"}, {"On", "Off"}, "更新の確認", {"オン", "オフ"}},
+        // The game's leftover developer tools (B-8): the event menu n0sox_ev19A as an entry of the main menu, and the
+        // game's own debug flag (GameParam.isDebug), which shows the mahjong's debug menus.
+        {"devmenu", "Developer menu", {"off", "on"}, {"Off", "On"}, "開発メニュー", {"オフ", "オン"}},
+        {"gamedebug", "Game debug flag", {"off", "on"}, {"Off", "On"}, "デバッグフラグ", {"オフ", "オン"}},
     };
     return table;
 }
@@ -77,7 +95,7 @@ int row_pitch = 18;
 
 // The game's text is Shift-JIS and its English too: Latin letters are the full-width ones (0x82xx), with the font drawing
 // them at their natural width. Japanese rows are written in UTF-8 here and converted; without the Windows converter the
-// rows stay in English.
+// rows stay in English (iconv does the same elsewhere).
 std::string wide(const std::string& text) {
     static const char* const PUNCTUATION = " .,:/-()+!?&'%";
     static const unsigned char CODES[] = {0x40, 0x44, 0x43, 0x46, 0x5E, 0x7C, 0x69, 0x6A, 0x7B, 0x49, 0x48, 0x95, 0x66, 0x93};
@@ -112,7 +130,29 @@ std::string encode(const std::string& utf8) {
     }
     return out;
 #else
-    return wide(utf8);
+    // The same conversion through iconv's CP932 (glibc has it), one character at a time so ASCII still goes full width.
+    std::string out;
+    iconv_t cd = iconv_open("CP932", "UTF-8");
+    if (cd == (iconv_t)-1) return wide(utf8);
+    for (size_t i = 0; i < utf8.size();) {
+        const unsigned char c = (unsigned char)utf8[i];
+        if (c < 0x80) {
+            out += wide(std::string(1, char(c)));
+            ++i;
+            continue;
+        }
+        const size_t length = (c >> 5) == 6 ? 2 : (c >> 4) == 14 ? 3 : (c >> 3) == 30 ? 4 : 1;
+        char in[4] = {}, two[4] = {};
+        std::memcpy(in, utf8.data() + i, std::min(length, utf8.size() - i));
+        char* src = in;
+        char* dst = two;
+        size_t left = std::min(length, utf8.size() - i), room = sizeof two;
+        if (iconv(cd, &src, &left, &dst, &room) != (size_t)-1) out.append(two, sizeof two - room);
+        iconv(cd, nullptr, nullptr, nullptr, nullptr);
+        i += length;
+    }
+    iconv_close(cd);
+    return out;
 #endif
 }
 
@@ -157,6 +197,18 @@ std::string game_text(const char* en, const char* ja) { return japanese_layer &&
 }  // namespace
 
 std::string menu_label() { return game_text("Port options", "ポートの設定"); }
+
+std::string dev_label() { return game_text("Developer menu", "開発メニュー"); }
+
+bool is_on(const char* key) {
+    const int row = row_of(key);
+    return row >= 0 && current(rows()[size_t(row)]) == std::string("on");
+}
+
+std::string game_label(const char* en, const char* ja) { return game_text(en, ja); }
+std::string game_ascii(const std::string& text) { return wide(text); }
+
+bool game_debug() { return std::getenv("AMG_GAME_DEBUG") || is_on("gamedebug"); }
 
 int tabs() { return int(tab_table().size()); }
 

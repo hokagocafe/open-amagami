@@ -5,6 +5,7 @@ const class "Sprite"
 const class "TextLineC"
 const class "PortSettings"
 const symbol "new"
+const symbol "initialize"
 const symbol "menuLabel"
 const symbol "pitch"
 const symbol "setText"
@@ -22,11 +23,15 @@ const float 0x00000000 ; 0.0
 ; out by the port, Graphics::blank_stroke, so the port's options share the game's Settings colour) and a label in the game's
 ; font and the layer's language on top, at 85 % (letters and spacing) so that it keeps the stroke's margins.
 method "initialize" args=0 locals=0 {
+    self.initialize(PortSettings.menuLabel());
+}
+; The same entry with another label (the developer menu's, PortHooks.mainMenu).
+method "initialize" args=1 locals=1 {
     self.back = Sprite.new(46, 1000, 10).setAlpha(0.0f);
     self.label = TextLineC.new(11, 0.0f, 0.0f, (PortSettings.pitch() - 1) * 85 / 100, 0, 1);
     PortSettings.setField(self.label, "sclX", PortSettings.field(self.label, "sclX") * 0.85f);
     PortSettings.setField(self.label, "sclY", PortSettings.field(self.label, "sclY") * 0.85f);
-    self.label.setText(PortSettings.menuLabel());
+    self.label.setText(arg0);
     self.label.setAlpha(0.0f);
 }
 method "setAlpha" args=1 locals=0 {

@@ -1,6 +1,7 @@
 #include "input.hpp"
 
 #include "paths.hpp"
+#include "port_settings.hpp"
 #include "ui_text.hpp"
 
 #include <SDL3/SDL.h>
@@ -135,6 +136,7 @@ int read_pad(Pad& pad, std::array<int, 4>& axes, bool& deflected) {
         const int source = g_pad_source[i] >= 0 ? g_pad_source[i] : automatic_source(i, south_confirm);
         if (source >= 0 && source_down(g, source)) mask |= BUTTONS[i].mask;
     }
+    if (amg::port_settings::game_debug() && SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_RIGHT_STICK)) mask |= 1024;  // as F5
     int lx = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTX), ly = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTY);
     int rx = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_RIGHTX), ry = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_RIGHTY);
     const int DEAD = 16000;  // about half way: the stick acts as a d-pad, so it must be deliberate
@@ -301,6 +303,9 @@ int key_to_mask(int virtual_key) {
     int mask = 0;
     for (int i = 0; i < BUTTON_COUNT; ++i)
         if (g_keys[i] == virtual_key) mask |= BUTTONS[i].mask;
+    // F5: the button of mask 1024 (the console's R3, no button of the Vita), which only the mahjong's debug menu reads,
+    // while the game's debug flag is on (B-8c). Not rebindable: it is not one of the game's buttons.
+    if (virtual_key == 0x74 && amg::port_settings::game_debug()) mask |= 1024;
     // Shift, Ctrl and Alt come as their generic codes in WM_KEYDOWN: a binding to the left or right one still works.
     if (!mask && (virtual_key == 0x10 || virtual_key == 0x11 || virtual_key == 0x12)) {
         const int sides[3][2] = {{0xA0, 0xA1}, {0xA2, 0xA3}, {0xA4, 0xA5}};

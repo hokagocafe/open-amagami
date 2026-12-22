@@ -11,6 +11,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
 #include <sstream>
 #include <thread>
 #include <unordered_map>
@@ -273,6 +274,7 @@ void Spin::start(Tween& t, double value, int mode, double time, double v0) {
     }
 }
 
+// FIDELITY: read 0x8108B844 (ExtraPicture.spin's object function): the two components and their starts as here.
 void Spin::set(int component, double value, int mode, double time) {
     if (component == 1) {
         start(speed, value, mode, time, 0.0);
@@ -373,18 +375,27 @@ struct SnowObject : ScreenObject {
     int64_t d[4] = {10000, 8000, 1000, 8000};
     double preset_size = 0.18;
     double target = 0, ramp_from = 0, ramp_to = 0, ramp_left = 0, ramp_total = 0;  // setAmount
+    // FIDELITY: read 0x810846D8 / 0x81084088 (d1-snow.md 6): value = to - (a t^2 + b t), t the time left, d = to - from,
+    // T = time: mode 1 a = d/T^2, b = 0 (fast start, slowing down); mode 2 a = -d/T^2, b = 2d/T (slow start, speeding up);
+    // any other mode linear (a = 0, b = d/T). T <= 0 sets the value at once.
     struct Tween {
-        double v = 0, from = 0, to = 0, left = 0, total = 0;
-        void set(double value, double time) {
-            from = v;
+        double v = 0, to = 0, left = 0, a = 0, b = 0;
+        void set(double value, double time, int mode = 0) {
             to = value;
-            left = total = time;
-            if (time <= 0) v = value;
+            left = time;
+            const double d = value - v;
+            if (time <= 0) {
+                v = value;
+                left = 0;
+                return;
+            }
+            a = mode == 1 ? d / (time * time) : mode == 2 ? -d / (time * time) : 0.0;
+            b = mode == 1 ? 0.0 : mode == 2 ? 2.0 * d / time : d / time;
         }
         void step(double dt) {
             if (left <= 0) return;
             left = std::max(0.0, left - dt);
-            v = left > 0 ? to - (to - from) * left / total : to;
+            v = left > 0 ? to - (a * left * left + b * left) : to;
         }
     };
     Tween yaw, pitch, cam[3];
@@ -427,14 +438,14 @@ struct SnowObject : ScreenObject {
         ramp_left = ramp_total = time;
         if (time <= 0) target = ramp_to;
     }
-    void turn(double a, double b, double time) {  // turnCam(yaw, pitch, mode, time), in degrees
-        yaw.set(a, time);
-        pitch.set(b, time);
+    void turn(double a, double b, int mode, double time) {  // turnCam(yaw, pitch, mode, time), in degrees
+        yaw.set(a, time, mode);
+        pitch.set(b, time, mode);
     }
-    void move(double x, double y, double z, double time) {
-        cam[0].set(x, time);
-        cam[1].set(y, time);
-        cam[2].set(z, time);
+    void move(double x, double y, double z, int mode, double time) {
+        cam[0].set(x, time, mode);
+        cam[1].set(y, time, mode);
+        cam[2].set(z, time, mode);
     }
     void step(double dt) override {
         ScreenObject::step(dt);
@@ -515,7 +526,7 @@ struct SnowObject : ScreenObject {
 };
 
 // K2R_CObjLightBall (read from 0x190168, 0x19C550): three sprites of `kaiwa/tama0..2` (a white core and two
-// glows, opaque grey pictures drawn by adding light) on one centre. Each frame the middle glow moves a sixth of the
+// glows; on the Vita pictures with soft alpha, drawn over) on one centre. Each frame the middle glow moves a sixth of the
 // way to the ball's position, the outer glow a sixth of the way to the middle one, so a moving ball leaves a short
 // trail; the middle glow is tinted (light + 1) / 2, the outer one by the light itself, the core stays white.
 struct LightBallObject : ScreenObject {
@@ -550,7 +561,10 @@ struct LightBallObject : ScreenObject {
             item.rect[0] = item.rect[1] = 0;
             item.rect[2] = parts[k]->w;
             item.rect[3] = parts[k]->h;
-            item.additive = true;
+            // FIDELITY: read (d1-screen-effects.md, "The one difference: LightBall"). The Vita has one fragment program and
+            // blends over; its kaiwa/tama pictures (sysgraph 719 to 721) carry soft alpha for it. The PS2's opaque grey
+            // pictures were added instead, which this object did until 2026-12-02 (R2-1).
+            item.additive = false;
             if (k > 0) {
                 item.centre[0] += (started ? trail[k - 1][0] : p[0]) - p[0];
                 item.centre[1] += (started ? trail[k - 1][1] : p[1]) - p[1];
@@ -751,6 +765,7 @@ struct ActorObject : ScreenObject {
                                   0.0, 0.0, quantise(blush), quantise(sweat),
                                   int(std::nearbyint(sweat_drop)));
     }
+    // FIDELITY: read 0x8108C64C (ActorPicture.setPicture): the table pick of actor_files, face parts kept, offset stored.
     void set_picture(int64_t character, int64_t cloth, int64_t pose, double ox, double oy) {
         gfx->actor_files(character, cloth, pose, body, face);
         this->character = character;
@@ -761,6 +776,7 @@ struct ActorObject : ScreenObject {
         name = "actor " + (has_body ? body : std::string("None"));
         refresh();
     }
+    // FIDELITY: read 0x8108B738 (ExtraPicture.setPicture): body/x{s|l}_{A+picture}{a+variant}, the offset zeroed.
     void set_extra(int64_t size, int64_t picture, int64_t variant) {
         char buf[64];
         std::snprintf(buf, sizeof buf, "body/x%s_%c%c", size ? "s" : "l", char(0x41 + picture), char(0x61 + variant));
@@ -878,9 +894,26 @@ struct ActorObject : ScreenObject {
             mouth_time = time;
         }
     }
+    // FIDELITY: read 0x8108CFC8 (ActorPicture.setFace): zero keeps a part, otherwise value - 1.
     void set_face(int64_t eyes, int64_t mouth) {
         if (eyes) eye_face = int(eyes - 1);
         if (mouth) mouth_face = int(mouth - 1);
+        refresh();
+    }
+    // FIDELITY: read 0x8108CC3C (ActorPicture's skip, offset 0x88 of vtable 0x810C1418): besides the twelve tween
+    // groups (no turn, as Sprite's) it ends the face: blush and sweat at their targets clamped to 1, the sweat drop at
+    // its end, the eyes' and the mouth's pending steps taken at once ((phase + steps) mod 4).
+    void skip_face() {
+        blush = std::min(blush_target, 1.0);
+        blush_left = 0.0;
+        sweat = std::min(sweat_target, 1.0);
+        sweat_left = 0.0;
+        sweat_drop = 0.0;
+        sweat_drop_accel = 0.0;
+        eye_phase = (eye_phase + eye_steps) & 3;
+        eye_steps = 0;
+        mouth_phase = (mouth_phase + mouth_steps) & 3;
+        mouth_steps = 0;
         refresh();
     }
     void set_blush(double target, double time) {
@@ -977,10 +1010,12 @@ struct ActorObject : ScreenObject {
     void mouth_position(double out[2]) const {
         double mouth[2];
         gfx->actor_mouth(has_face ? face : std::string(), offset[0], offset[1], mouth);
-        double p[2];
-        position(p);
-        auto z = zoom.value();
-        for (int i = 0; i < 2; ++i) out[i] = (p[i] + mouth[i] - PIVOT[i]) * z[i] + PIVOT[i];
+        // FIDELITY: read slot 47, 0x8108D268 (fidelity.md item 8): the Vita's anchor for the breath and the effects placed with
+        // getMouthOfs, from the tween values (no vib waves): out = ((0.6 Px + Mx) 1.215 Zx, -22.5 + (0.63 Py + My + 22.5) 1.27575 Zy).
+        const auto& p = pos.parts[0].current;
+        const auto& z = zoom.parts[0].current;
+        out[0] = (0.6 * p.at(0) + mouth[0]) * 1.215 * z.at(0);
+        out[1] = -22.5 + (0.63 * p.at(1) + mouth[1] + 22.5) * 1.27575 * z.at(1);
     }
 };
 
@@ -1783,9 +1818,7 @@ struct CharObject : ScreenObject {
         }
         if (((palette % 4) + 4) % 4 == 3)  // both 0x81008742 and 0x81087E4A test palette % 4 >= 3 (d1-survey.md)
             for (double& c : base.light) c *= 0.2;
-#ifdef AMG_PERSONAL
         if (name.size() > 5) base.char_code = int32_t(std::strtol(name.c_str() + 5, nullptr, 16));  // "char XXXX"
-#endif
         out.push_back(std::move(base));
     }
 };
@@ -1883,10 +1916,10 @@ void Graphics::actor_mouth(const std::string& face, double ox, double oy, double
     const auto& records = layout(face);
     for (const auto& r : records) {
         if (r[6] >= 3) {
-            // On the Vita the layout is in its double-resolution texels: halved back to the scripts' units.
-            double k = 0.5;
-            out[0] = ox + (r[0] + (r[4] - 1.0) * 0.5) * k - ActorObject::CANVAS_W * 0.5;
-            out[1] = oy + (r[1] + (r[5] - 1.0) * 0.5) * k - ActorObject::CANVAS_H * 0.5;
+            // The Vita's M (slot 47, 0x8108D268): the record's centre from the picture's centre (1024 x 1536 texels),
+            // at 3.2 texels per unit, 48 units down, plus the face offset.
+            out[0] = (r[0] + (r[4] - 1024.0) * 0.5) / 3.2 + ox;
+            out[1] = (r[1] + (r[5] - 1536.0) * 0.5) / 3.2 + 48.0 + oy;
             return;
         }
     }
@@ -2037,6 +2070,7 @@ void Graphics::keep_actor(const std::string& key, ImagePtr image) {
 
 void Graphics::step(double dt) {
     ++steps;
+    if (lip_step) lip_step();
     for (auto& [uid, obj] : objects) obj->step(dt);
 }
 
@@ -2366,7 +2400,14 @@ std::vector<uint8_t> Graphics::render() const { return render_scene(*scene(), sm
 // setScrOrgY moves the world pictures (backgrounds, event pictures, characters: DrawItem::follow) and not the interface:
 // applied to everything it moved the title and the main menu 32 pixels off, applied to the world only the events line up
 // with Vita3K (docs/technical/port.md, Vita visual audit).
+// view_of keeps the anchors' memory between frames (the static Hold maps below) and is called from two threads: the
+// drawing (view_scene, the GL thread) and the mouse (pointer_scene, the machine's thread). Unguarded, the two corrupted
+// the maps at any interface size while the mouse was in use (a crash on changing the size, or later in play). Both see the
+// same stamp, so serialising them keeps the result: the second call of a frame rewrites the same entries.
+static std::mutex view_memory;
+
 static Scene view_of(const Scene& scene) {
+    std::lock_guard<std::mutex> guard(view_memory);
     Scene out = scene;
     double k = VIEW_UNIT * VIEW_SCALE, half_w = SCREEN_W / 2.0, half_h = SCREEN_H / 2.0;
     for (DrawItem& it : out.items) {
@@ -2399,7 +2440,7 @@ static Scene view_of(const Scene& scene) {
         // scale and Y origin that setScrScl and setScrOrgY write (0x810DE4D8, 0x810DFFAC), an interface object at a fixed
         // scale 1 and origin 0; the origin is added after the scale, in units (y' = org + y * scale). The X origin
         // (0x810DFFA8) is set to 0 once and never written again. setScreen's pairs (1, 16) and (0.775, 0) give the same
-        // picture as adding it before the scale, which is what the port did (fitted on n6sir_ec03E).
+        // picture as adding it before the scale, the port's earlier formula (first matched by eye on n6sir_ec03E).
         it.centre[1] = (it.centre[1] * vs + it.follow * VIEW_ORG_Y) * VIEW_UNIT;
         double size = it.image ? vs : kk;
         it.scale[0] *= size;
@@ -2499,16 +2540,28 @@ static Scene view_of(const Scene& scene) {
         // Per axis: the low side shared by the most tied members (a column's entries aligned at the left), the box of the
         // oldest of those, so entries nudged by the cursor or sliding in or out do not count; if no two share it, the
         // oldest tied member's.
+        // The memory's key of each item: its uid and its picture. One screen object can draw several items under one uid
+        // (a letter and its shadow 2 px off, mahjong_table tick 2865, which fell in two groups; the parts of a composed
+        // object, one added at tick 2710). Keyed by uid alone, the last part's entry replaced the others', which then took
+        // that part's anchor on the next frame and jumped. A part not found under its key (its picture changed) falls
+        // back to the entry of the uid's first part (find_prev).
+        std::vector<int64_t> mkey(n);
+        for (size_t i = 0; i < n; ++i)
+            mkey[i] = out.items[i].image
+                          ? int64_t((uint64_t(std::hash<const void*>{}(out.items[i].image.get())) * 0x9E3779B97F4A7C15ull ^ uint64_t(out.items[i].uid)) | (1ull << 62))
+                          : out.items[i].uid;
+        std::unordered_map<int64_t, std::pair<int64_t, size_t>> key_order;  // a key's (uid, place): ties still go to the oldest uid
+        for (size_t i = 0; i < n; ++i) key_order.emplace(mkey[i], std::make_pair(out.items[i].uid, i));
         std::vector<std::vector<std::pair<int64_t, Box>>> ties(boxes.size());
         for (size_t i = 0; i < n; ++i) {
             if (group[i] < 0) continue;
             const Box b = box_of(out.items[i]);
-            if (b.area >= CORE * big[size_t(group[i])]) ties[size_t(group[i])].push_back({out.items[i].uid, b});
+            if (b.area >= CORE * big[size_t(group[i])]) ties[size_t(group[i])].push_back({mkey[i], b});
         }
         for (size_t g = 0; g < boxes.size(); ++g) {
             auto& t = ties[g];
             if (t.empty()) continue;
-            std::sort(t.begin(), t.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+            std::sort(t.begin(), t.end(), [&](const auto& a, const auto& b) { return key_order.at(a.first) < key_order.at(b.first); });  // oldest uid first
             for (int axis = 0; axis < 2; ++axis) {
                 auto lo = [&](const Box& b) { return axis ? b.y0 : b.x0; };
                 const Box* best = &t[0].second;
@@ -2570,10 +2623,14 @@ static Scene view_of(const Scene& scene) {
         // still, even when its group changes (a piece joining or leaving a bigger one) or the group's anchor jumps. Only
         // a member that was not seen the frame before (transparent, or drawn wholly outside the screen) takes the
         // group's anchor at once: nobody sees that jump, and an entry sliding in from beyond the edge lands in its column.
+        auto find_prev = [&](size_t i) {
+            auto f = prev.find(mkey[i]);
+            return f != prev.end() ? f : prev.find(out.items[i].uid);
+        };
         auto own_anchor = [&](size_t i, size_t g, const Hold& h, int64_t p) {
             const Box b = box_of(out.items[i]);
             double ix = gax[g], iy = gay[g];
-            if (auto f = prev.find(out.items[i].uid); f != prev.end() && f->second.seen) {
+            if (auto f = find_prev(i); f != prev.end() && f->second.seen) {
                 const Hold& o = f->second;
                 // its centre's step (a piece that grows or squashes about its centre keeps its anchor and its centre)
                 const double lx = std::fabs(b.x0 + b.x1 - o.bx0 - o.bx1) / 2, ly = std::fabs(b.y0 + b.y1 - o.by0 - o.by1) / 2;
@@ -2582,7 +2639,8 @@ static Scene view_of(const Scene& scene) {
             }
             item_ax[i] = ix;
             item_ay[i] = iy;
-            cur[out.items[i].uid] = Hold{b.x0, b.y0, b.x1, b.y1, h.ax, h.ay, h.ox, h.oy, h.left, p, ix, iy, false};
+            cur[mkey[i]] = Hold{b.x0, b.y0, b.x1, b.y1, h.ax, h.ay, h.ox, h.oy, h.left, p, ix, iy, false};
+            if (mkey[i] != out.items[i].uid) cur.emplace(out.items[i].uid, cur[mkey[i]]);  // the uid's first part, for find_prev
         };
         for (size_t g = 0; g < boxes.size(); ++g) {
             if (kind[g] == 0) continue;
@@ -2602,7 +2660,7 @@ static Scene view_of(const Scene& scene) {
                 else {
                     double most = -1;
                     for (size_t i : members[g])
-                        if (auto f2 = prev.find(out.items[i].uid); f2 != prev.end() && box_of(out.items[i]).area > most) {
+                        if (auto f2 = find_prev(i); f2 != prev.end() && box_of(out.items[i]).area > most) {
                             most = box_of(out.items[i]).area;
                             lineage = f2->second.principal;
                             has_lineage = true;
@@ -2614,12 +2672,12 @@ static Scene view_of(const Scene& scene) {
                 int64_t old_uid = 0;
                 int score = -1;
                 for (size_t i : members[g]) {
-                    auto f = prev.find(out.items[i].uid);
+                    auto f = find_prev(i);
                     if (!has_lineage || f == prev.end() || f->second.principal != lineage) continue;
-                    const bool was_principal = f->second.principal == out.items[i].uid;
+                    const bool was_principal = f->second.principal == mkey[i];
                     const int s = same_box(f->second, box_of(out.items[i])) ? 2 + was_principal
-                                : (was_principal && out.items[i].uid == p ? 1 : 0);
-                    if (s > score) { score = s; old = &f->second; old_uid = out.items[i].uid; }
+                                : (was_principal && mkey[i] == p ? 1 : 0);
+                    if (s > score) { score = s; old = &f->second; old_uid = mkey[i]; }
                 }
                 Hold h{pb.x0, pb.y0, pb.x1, pb.y1, gax[g], gay[g], 0.0, 0.0, 0, p};
                 if (score >= 2) {
@@ -2645,7 +2703,7 @@ static Scene view_of(const Scene& scene) {
                 for (size_t i : members[g]) own_anchor(i, g, h, p);  // every member carries the group's anchor
             } else if (remember && kind[g] == 2) {
                 const size_t i = members[g].front();  // a lone item (hidden or outside the screen): its own lineage
-                own_anchor(i, g, Hold{0, 0, 0, 0, gax[g], gay[g], 0.0, 0.0, 0, out.items[i].uid}, out.items[i].uid);
+                own_anchor(i, g, Hold{0, 0, 0, 0, gax[g], gay[g], 0.0, 0.0, 0, mkey[i]}, mkey[i]);
             }
             if (kind[g] == 1 && boxes[g].area > biggest) {
                 biggest = boxes[g].area;
@@ -2668,7 +2726,10 @@ static Scene view_of(const Scene& scene) {
             it.scale[0] *= u;
             it.scale[1] *= u;
             if (remember) {
-                if (auto f = cur.find(it.uid); f != cur.end()) f->second.seen = it.alpha > 0.01 && on_screen(box_of(it));
+                if (auto f = cur.find(mkey[i]); f != cur.end()) {
+                    f->second.seen = it.alpha > 0.01 && on_screen(box_of(it));
+                    if (auto u = cur.find(it.uid); u != cur.end() && u != f && u->second.iax == f->second.iax && u->second.iay == f->second.iay) u->second.seen = f->second.seen;
+                }
             }
             if (it.clipped) {
                 const double cx = half_w + ax, cy = half_h + ay;  // the anchor in screen pixels from the corner
@@ -2885,6 +2946,9 @@ void install_graphics(VM& vm) {
         ScreenObject* obj = target(st, b);
         auto& iv = self_iv(st, b);
         if (obj) {
+            // FIDELITY: read 0x8108553C (slot 36) and the primitive's tail (0x810111CA, BG_Picture's 0x81002208): the four
+            // remaining times (fade, light, move, zoom) truncated to integers (vcvt.s32.f32) into ivars 1 to 4; ivar 2 is
+            // the script's discRemain, the light. A turn's remaining time (BG, extras) is returned but not copied.
             iv.at(1) = Value::integer(int64_t(obj->alpha.remaining()));
             iv.at(2) = Value::integer(int64_t(obj->light.remaining()));
             iv.at(3) = Value::integer(int64_t(obj->pos.remaining()));
@@ -2911,6 +2975,7 @@ void install_graphics(VM& vm) {
         double opacity = 1.0;       // the third argument of show (0 to 1)
         bool dim = false;           // symbol at 0.7 of the opacity (states 4 and 5 of the map's own symbols), 0x81093258
         bool sway = false;          // symbol bobbing (states 3 and 5), 0x81095000
+        int picture = -1;           // [+0x2a]: the plain picture's number, -1 for none; dim and sway need it negative
         bool visible = false;
         double front_alpha = 0.0;  // clock: opacity of the front face
     };
@@ -3005,6 +3070,7 @@ void install_graphics(VM& vm) {
         bool grid = (code >> 15) & 1;
         int kind = (code >> 12) & 7;
         if (kind == 0) {  // a plain picture: node_flag<n>, and the grid tile when the grid is on
+            ic.picture = code & 0xFFF;  // FIDELITY: read 0x810929AE (strh to +0x2a)
             ic.tex[0] = grid ? g->engine_tex(0x52) : 0;
             if (code & 0xFFF) {
                 ic.tex[2] = g->engine_tex(0xAE);
@@ -3012,8 +3078,9 @@ void install_graphics(VM& vm) {
             } else {
                 // Picture 0 is the clock: setPic builds a K2R_CObjClock child (constructor 0x1908C8).
                 // Its parts: face clock%1d (175), long hand (176), short hand (177).
-                // Face clock0 (blue), as on the emulator's day-1 map; clock1 (red) and clock2 (grey)
-                // are probably other states (hypothesis, not traced yet).
+                // The faces (0 blue, 1 red, 2 grey) follow the hour: clock_hands picks them from the back and front
+                // tables. FIDELITY: read 0x810AD9C4 / 0x810ADA24 (the Vita's tables, the PS2's word for word;
+                // d1-map-objects.md 3, d1-survey.md).
                 ic.tex[2] = g->engine_tex(0xAF);  // back face; the variants follow the hour (clock_hands)
                 ic.tex[7] = g->engine_tex(0xAF);  // front face
                 ic.tex[5] = g->engine_tex(0xB0);
@@ -3024,9 +3091,12 @@ void install_graphics(VM& vm) {
         int type = (code >> 8) & 15;
         if (type == 0) return;
         int sub = (code >> 5) & 3, state = (code >> 2) & 7, low = code & 3;
-        // 0x810929AE: the symbol is dimmed in states 4 and 5 and bobs in states 3 and 5, when the picture is not a flat one,
-        // the type is not 3, 4 or 11 and the marker is not 1 (hypothesis: that "not flat" is every code of kind other than 0)
-        bool plain = type == 3 || type == 4 || type == 11 || low == 1;
+        // The symbol is dimmed in states 4 and 5 and bobs in states 3 and 5 when [+0x2a] is negative, the type is not 3, 4
+        // or 11 and the marker is not 1. FIDELITY: read 0x81093174 (the test), 0x8100C3DC (+0x2a starts at -1),
+        // 0x810929AE (a plain picture stores its number there) and 0x81092CF0 (a symbol code stores -1, but only with the
+        // grid bit: 0x81092B8E skips it otherwise, so a symbol without the grid keeps what the icon had before).
+        if (grid) ic.picture = -1;
+        bool plain = type == 3 || type == 4 || type == 11 || low == 1 || ic.picture >= 0;
         ic.dim = !plain && (state == 4 || state == 5);
         ic.sway = !plain && (state == 3 || state == 5);
         int s4 = sub, s5 = 0;
@@ -3236,11 +3306,25 @@ void install_graphics(VM& vm) {
         }
         return st[b];
     };
+    // FIDELITY: read 0x81085444 (slot 34): every component of the four tweens ends at its target, remaining 0; the turn
+    // is not touched.
     PrimFn skip = [target](VM&, Thread&, std::vector<Value>& st, size_t b, Method&) -> Value {
         ScreenObject* obj = target(st, b);
         if (obj) {
             for (Vib* v : {&obj->alpha, &obj->light, &obj->pos, &obj->zoom})
                 for (auto& p : v->parts) p.finish();
+        }
+        return st[b];
+    };
+    // FIDELITY: read 0x81088B70 (BG_Picture's slot 34), 0x8108B9AC (the extras') and 0x810964C8 (EventPicEx's, the gallery's
+    // object): their skip also ends the turn's two components (+0x23C, +0x250), which Sprite's does not.
+    PrimFn skip_turn = [target](VM&, Thread&, std::vector<Value>& st, size_t b, Method&) -> Value {
+        ScreenObject* obj = target(st, b);
+        if (obj) {
+            for (Vib* v : {&obj->alpha, &obj->light, &obj->pos, &obj->zoom})
+                for (auto& p : v->parts) p.finish();
+            obj->spin.base.finish();
+            obj->spin.speed.finish();
         }
         return st[b];
     };
@@ -3334,7 +3418,13 @@ void install_graphics(VM& vm) {
     prim("FontChar", 8, vibrate(2, 2));
     prim("FontChar", 9, vibrate(3, 2));
     prim("FontChar", 10, animate(1, 3, false));
-    prim("FontCharEx", 0, char_new(0));
+    // FIDELITY: read 0x81004394: FontCharEx's initialize passes (0, 0) as the position, its args 3 and 4 unread (the log's
+    // lines call setPos right after); FontChar (0x81003AA0) and FontChar2 (0x8100440E) pass them.
+    prim("FontCharEx", 0, [g, arg, self_iv](VM&, Thread&, std::vector<Value>& st, size_t b, Method&) -> Value {
+        self_iv(st, b).at(0) = Value::integer(g->new_char(0, int_of(arg(st, b, 0)), int_of(arg(st, b, 1)),
+            int_of(arg(st, b, 2)), 0.0, 0.0, number(arg(st, b, 5)), number(arg(st, b, 6))));
+        return st[b];
+    });
     prim("FontChar2", 0, char_new(1));
     prim("FontChar2", 1, set_layer);
 
@@ -3356,7 +3446,7 @@ void install_graphics(VM& vm) {
     prim("BG_Picture", 12, vibrate(2, 2));
     prim("BG_Picture", 13, vibrate(3, 2));
     prim("BG_Picture", 14, spin);
-    prim("BG_Picture", 15, skip);
+    prim("BG_Picture", 15, skip_turn);
     prim("BG_Picture", 16, pause);
 
     // --- ActorPicture --------------------------------------------------------------------------
@@ -3448,7 +3538,11 @@ void install_graphics(VM& vm) {
     prim("ActorPicture", 18, vibrate(0, 1));
     prim("ActorPicture", 19, vibrate(2, 2));
     prim("ActorPicture", 20, vibrate(3, 2));
-    prim("ActorPicture", 21, skip);
+    prim("ActorPicture", 21, [skip, actor_of](VM& vm, Thread& t, std::vector<Value>& st, size_t b, Method& m) -> Value {
+        skip(vm, t, st, b, m);
+        if (ActorObject* a = actor_of(st, b)) a->skip_face();
+        return st[b];
+    });
     prim("ActorPicture", 22, [actor_of, self_iv](VM&, Thread&, std::vector<Value>& st, size_t b, Method&) -> Value {
         if (ActorObject* a = actor_of(st, b)) {
             double m[2];
@@ -3512,6 +3606,7 @@ void install_graphics(VM& vm) {
     // Sprite.load(texture, variant): the engine loads the picture and answers whether that worked; loaded on demand.
     prim("Sprite", 0, [](VM&, Thread&, std::vector<Value>&, size_t, Method&) -> Value { return Value::boolean(true); });
     // BG_Picture#setPic(place, scene, mob): another background in a live object (as Sprite#setTex).
+    // FIDELITY: read 0x81088928 (BG_Picture.setPicture): only the texture changes; position, layer and tweens stay.
     prim("BG_Picture", 5, [g, arg, target](VM&, Thread&, std::vector<Value>& st, size_t b, Method&) -> Value {
         if (ScreenObject* obj = target(st, b)) {
             int64_t tmp = g->new_background(int_of(arg(st, b, 0)), int_of(arg(st, b, 1)), int_of(arg(st, b, 2)), obj->layer);
@@ -3623,31 +3718,45 @@ void install_graphics(VM& vm) {
 
     // --- SnowEffect --------------------------------------------------------------
     prim("SnowEffect", 0, [g, arg, self_iv](VM&, Thread&, std::vector<Value>& st, size_t b, Method&) -> Value {
-        // initialize(mode, count, d1, d2, d3, d4, size): the flake mode, how many, the box's four distances, the flakes' size
+        // initialize(layer, count, d1, d2, d3, d4, size): the flakes' layer, how many, the box's four distances, the flakes' size
         const int64_t dist[4] = {int64_t(number(arg(st, b, 2))), int64_t(number(arg(st, b, 3))), int64_t(number(arg(st, b, 4))),
                                  int64_t(number(arg(st, b, 5)))};
-        self_iv(st, b).at(0) = Value::integer(g->new_snow(int64_t(number(arg(st, b, 1))), 3, dist, number(arg(st, b, 6))));
+        // FIDELITY: read 0x81081936/0x81081944 (d1-snow.md 10): the first argument is the layer the flakes take (the presets
+        // use 2 and 1), not a mode; the port fixed 3 until 2026-12-02.
+        self_iv(st, b).at(0) = Value::integer(g->new_snow(int64_t(number(arg(st, b, 1))), int64_t(number(arg(st, b, 0))), dist, number(arg(st, b, 6))));
         return st[b];
     });
     prim("SnowEffect", 1, destruct);
     // setAmount(count, time): the target number of flakes, reached linearly over `time` frames. turnCam(yaw, pitch, mode,
-    // time) and moveCam(x, y, z, mode, time) turn and move the camera (the modes are not told apart: every script call
-    // uses 0, and the move is linear).
+    // time) and moveCam(x, y, z, mode, time) turn and move the camera; the mode picks the easing (Tween::set above: the
+    // scripts' turnCam uses 0, moveCam uses 1 and 2).
     prim("SnowEffect", 3, [target, arg](VM&, Thread&, std::vector<Value>& st, size_t b, Method&) -> Value {
         if (auto* sn = dynamic_cast<SnowObject*>(target(st, b))) sn->set_amount(number(arg(st, b, 0)), number(arg(st, b, 1)));
         return st[b];
     });
     prim("SnowEffect", 6, [target, arg](VM&, Thread&, std::vector<Value>& st, size_t b, Method&) -> Value {
-        if (auto* sn = dynamic_cast<SnowObject*>(target(st, b))) sn->turn(number(arg(st, b, 0)), number(arg(st, b, 1)), number(arg(st, b, 3)));
+        if (auto* sn = dynamic_cast<SnowObject*>(target(st, b))) sn->turn(number(arg(st, b, 0)), number(arg(st, b, 1)), int(number(arg(st, b, 2))), number(arg(st, b, 3)));
         return st[b];
     });
     prim("SnowEffect", 7, [target, arg](VM&, Thread&, std::vector<Value>& st, size_t b, Method&) -> Value {
         if (auto* sn = dynamic_cast<SnowObject*>(target(st, b)))
-            sn->move(number(arg(st, b, 0)), number(arg(st, b, 1)), number(arg(st, b, 2)), number(arg(st, b, 4)));
+            sn->move(number(arg(st, b, 0)), number(arg(st, b, 1)), number(arg(st, b, 2)), int(number(arg(st, b, 3))), number(arg(st, b, 4)));
         return st[b];
     });
-    prim("SnowEffect", 2, set_layer);
-    prim("SnowEffect", 4, update);
+    // FIDELITY: read 0x81083F7C (K2R_CObjSnow's slot 14): empty, so setLayer does nothing to the snow on the Vita (no
+    // script calls it); the layer is the one initialize gave.
+    prim("SnowEffect", 2, [](VM&, Thread&, std::vector<Value>& st, size_t b, Method&) -> Value { return st[b]; });
+    // FIDELITY: read 0x81095BD8 (K2R_CObjSnow's slot 36): the fade's, the camera move's and the camera turn's remaining
+    // times, truncated into fadeRemain (1), moveRemain (2) and turnRemain (3) (no script reads them).
+    prim("SnowEffect", 4, [target, self_iv](VM&, Thread&, std::vector<Value>& st, size_t b, Method&) -> Value {
+        auto& iv = self_iv(st, b);
+        if (auto* sn = dynamic_cast<SnowObject*>(target(st, b))) {
+            iv.at(1) = Value::integer(int64_t(sn->alpha.remaining()));
+            iv.at(2) = Value::integer(int64_t(sn->cam[0].left));
+            iv.at(3) = Value::integer(int64_t(sn->yaw.left));
+        }
+        return st[b];
+    });
     prim("SnowEffect", 5, animate(0, 1, false));
     prim("SnowEffect", 8, skip);
 
@@ -3686,7 +3795,7 @@ void install_graphics(VM& vm) {
     // GalleryPicture has ExtraPicture's methods with the same numbers (docs/technical/vita-cpk-format.md).
     {
         prim("ExtraPicture", 13, spin);
-        prim("ExtraPicture", 14, skip);
+        prim("ExtraPicture", 14, skip_turn);
         prim("ExtraPicture", 15, pause);
         ClassObj* extra = vm.find_class("ExtraPicture");
         ClassObj* gallery = vm.find_class("GalleryPicture");
