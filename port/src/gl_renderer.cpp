@@ -36,7 +36,6 @@ enum : GLenum {
     GL_TRIANGLES = 0x0004,
     GL_TEXTURE_2D = 0x0DE1,
     GL_UNSIGNED_BYTE = 0x1401,
-    GL_RGB = 0x1907,
     GL_RGBA = 0x1908,
     GL_RGBA8 = 0x8058,
     GL_NEAREST = 0x2600,
@@ -64,9 +63,11 @@ enum : GLenum {
     GL_FUNC_ADD = 0x8006,
     GL_PACK_ALIGNMENT = 0x0D05,
     GL_UNPACK_ALIGNMENT = 0x0CF5,
+    GL_VERSION = 0x1F02,
 };
 
 #define AMG_GL_FUNCTIONS(X)                                                                                         \
+    X(const unsigned char*, GetString, GLenum)                                                                       \
     X(void, GenVertexArrays, GLsizei, GLuint*)                                                                       \
     X(void, BindVertexArray, GLuint)                                                                                 \
     X(GLuint, CreateShader, GLenum)                                                                                  \
@@ -133,10 +134,14 @@ struct Gl {
 
 // --- shaders: the HLSL of d3d_present.cpp, one for one ---------------------------------------------------------------------
 
+// The first lines of every shader. OpenGL ES 3.0 (Android) has the same language as 3.3 core but for them: its fragment
+// shaders have no default precision for floats, and a low one for integers and samplers.
+const char* HEAD_CORE = "#version 330 core\n";
+const char* HEAD_ES = "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n";
+
 // One triangle that covers the viewport. uv is (0, 0) at the bottom left, as GL's textures: the scene texture keeps its
 // first row at the bottom, and a software frame is uploaded bottom row first.
-const char* VERTEX = R"(#version 330 core
-out vec2 uv;
+const char* VERTEX = R"(out vec2 uv;
 void main() {
     vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
     gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
@@ -146,8 +151,7 @@ void main() {
 
 // Shared by the presenting shaders: the source and the player's brightness (x) and gamma (y: 1 / gamma); zw is the blur's
 // cover.
-const char* PRESENT_HEAD = R"(#version 330 core
-in vec2 uv;
+const char* PRESENT_HEAD = R"(in vec2 uv;
 out vec4 colour;
 uniform sampler2D tex;
 uniform vec4 tone;
@@ -246,8 +250,7 @@ void main() {
 
 // A DrawItem. `target_h` turns GL's window coordinates (origin at the bottom) into the top-down pixel centres that
 // draw() and the D3D shader use.
-const char* PS_ITEM = R"(#version 330 core
-out vec4 colour;
+const char* PS_ITEM = R"(out vec4 colour;
 uniform vec4 geo;     // centre_x, centre_y, rw, rh
 uniform vec4 axes;    // ux, uy, vx, vy
 uniform vec4 origin;  // rx, ry, plain (1: a rectangle of colour `light`), target height
@@ -287,6 +290,7 @@ struct Program {
 
 struct GlRenderer::Impl {
     Gl gl;
+    bool es = false;  // an OpenGL ES context
     int frame_w = 0, frame_h = 0;
     GLuint vao = 0, point = 0, linear = 0;
     GLuint frame_tex = 0;               // the software frame
@@ -307,8 +311,8 @@ struct GlRenderer::Impl {
 
     GLuint shader(GLenum kind, const char* a, const char* b) {
         GLuint s = gl.CreateShader(kind);
-        const char* parts[2] = {a, b ? b : ""};
-        gl.ShaderSource(s, 2, parts, nullptr);
+        const char* parts[3] = {es ? HEAD_ES : HEAD_CORE, a, b ? b : ""};
+        gl.ShaderSource(s, 3, parts, nullptr);
         gl.CompileShader(s);
         GLint ok = 0;
         gl.GetShaderiv(s, GL_COMPILE_STATUS, &ok);
@@ -537,6 +541,32 @@ struct GlRenderer::Impl {
         gl.BindSampler(0, 0);
     }
 
+    // A picture straight on the window, over what `present` drew: centre and size in window pixels, from the top left.
+    void overlay(const ImagePtr& image, float cx, float cy, float w, float h, float alpha, int back_w, int back_h) {
+        const GLuint tex = image ? texture_of(image) : 0;
+        if (!tex || w <= 0 || h <= 0) return;
+        gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+        gl.Viewport(0, 0, back_w, back_h);
+        gl.Disable(GL_SCISSOR_TEST);
+        gl.Enable(GL_BLEND);
+        gl.BlendEquation(GL_FUNC_ADD);
+        gl.BlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ZERO);
+        gl.UseProgram(item.id);
+        gl.Uniform1i(item.sprite, 1);
+        gl.ActiveTexture(GL_TEXTURE0 + 1);
+        gl.BindSampler(1, 0);
+        gl.BindVertexArray(vao);
+        const float iw = float(image->w), ih = float(image->h);
+        gl.Uniform4f(item.geo, cx, cy, iw, ih);
+        gl.Uniform4f(item.axes, iw / w, 0, 0, ih / h);
+        gl.Uniform4f(item.origin, 0, 0, 0, float(back_h));
+        gl.Uniform4i(item.lim, 0, image->w - 1, 0, image->h - 1);
+        gl.Uniform4f(item.light, 1, 1, 1, alpha);
+        gl.BindTexture(GL_TEXTURE_2D, tex);
+        gl.DrawArrays(GL_TRIANGLES, 0, 3);
+        gl.Disable(GL_BLEND);
+    }
+
     bool read(std::vector<uint8_t>& rgb, int& w, int& h) {
         if (!scene_fbo) return false;
         w = frame_w * scale;
@@ -544,14 +574,18 @@ struct GlRenderer::Impl {
         return read_fbo(scene_fbo, rgb, w, h);
     }
     bool read_fbo(unsigned fbo, std::vector<uint8_t>& rgb, int w, int h) {
-        std::vector<uint8_t> up(size_t(w) * size_t(h) * 3);
+        std::vector<uint8_t> up(size_t(w) * size_t(h) * 4);  // RGBA: the one format OpenGL ES promises to read
         gl.BindFramebuffer(GL_FRAMEBUFFER, fbo);
         gl.PixelStorei(GL_PACK_ALIGNMENT, 1);
-        gl.ReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE, up.data());
+        gl.ReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, up.data());
         gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
-        rgb.resize(up.size());
-        const size_t row = size_t(w) * 3;
-        for (int y = 0; y < h; ++y) std::memcpy(rgb.data() + size_t(y) * row, up.data() + size_t(h - 1 - y) * row, row);
+        rgb.resize(size_t(w) * size_t(h) * 3);
+        for (int y = 0; y < h; ++y) {
+            const uint8_t* from = up.data() + size_t(h - 1 - y) * size_t(w) * 4;
+            uint8_t* to = rgb.data() + size_t(y) * size_t(w) * 3;
+            for (int x = 0; x < w; ++x)
+                for (int k = 0; k < 3; ++k) to[x * 3 + k] = from[x * 4 + k];
+        }
         return true;
     }
 };
@@ -573,6 +607,8 @@ std::unique_ptr<GlRenderer> GlRenderer::create(GetProc get_proc, int frame_w, in
     std::unique_ptr<GlRenderer> r(new GlRenderer);
     Impl& m = *r->impl;
     if (!m.gl.load(get_proc)) return nullptr;
+    const unsigned char* version = m.gl.GetString(GL_VERSION);
+    m.es = version && std::strncmp(reinterpret_cast<const char*>(version), "OpenGL ES", 9) == 0;
     m.frame_w = frame_w;
     m.frame_h = frame_h;
     if (!m.program(m.plain, PRESENT_HEAD, PS_PLAIN) || !m.program(m.sharp, PRESENT_HEAD, PS_SHARP) ||
@@ -623,6 +659,10 @@ void GlRenderer::upload_frame(const uint8_t* bgr) {
 }
 
 void GlRenderer::present(int back_w, int back_h) { impl->present(back_w, back_h); }
+
+void GlRenderer::overlay(const std::shared_ptr<Image>& image, float cx, float cy, float w, float h, float alpha, int back_w, int back_h) {
+    impl->overlay(image, cx, cy, w, h, alpha, back_w, back_h);
+}
 
 bool GlRenderer::read_scene(std::vector<uint8_t>& rgb) {
     if (impl->scale != 1) return false;

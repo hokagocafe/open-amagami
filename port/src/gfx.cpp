@@ -223,10 +223,22 @@ Vib::Vib(const std::vector<double>& initial, bool scale_, bool position_) : scal
 void Vib::step(double dt) {
     for (auto& p : parts) p.step(dt);
     const auto& freq = parts[2].current;
+    if (phase.size() == 3) {
+        // FIDELITY: read 0x810843B8 (light): one phase for the three channels, running while any frequency is not 0.
+        double p = 0.0;
+        if (freq.at(0) != 0 || freq.at(1) != 0 || freq.at(2) != 0) {
+            p = phase[0] + dt;
+            for (double f : freq)
+                if (f > 0 && p * f >= 60.0) p -= 60.0 / f;
+        }
+        phase.assign(3, p);
+        return;
+    }
+    const bool any = phase.size() == 1;  // FIDELITY: read 0x8108759C: the opacity's wave runs at any frequency but 0
     for (size_t i = 0; i < phase.size(); ++i) {
-        if (freq.at(i) > 0) {
+        if (freq.at(i) > 0 || (any && freq[i] != 0)) {
             phase[i] += dt;
-            if (phase[i] * freq[i] >= 60.0) phase[i] -= 60.0 / freq[i];
+            if (freq[i] > 0 && phase[i] * freq[i] >= 60.0) phase[i] -= 60.0 / freq[i];
         } else {
             phase[i] = 0.0;
         }
@@ -451,7 +463,8 @@ struct SnowObject : ScreenObject {
         ScreenObject::step(dt);
         if (ramp_left > 0) {
             ramp_left = std::max(0.0, ramp_left - dt);
-            target = ramp_left > 0 ? double(int64_t(ramp_to - (ramp_to - ramp_from) * ramp_left / ramp_total)) : ramp_to;
+            // As the engine: the part still to come is truncated, not the count (tools/formula_diff.py).
+            target = ramp_to - double(int64_t((ramp_to - ramp_from) / ramp_total * ramp_left));
         }
         yaw.step(dt);
         pitch.step(dt);
@@ -496,7 +509,8 @@ struct SnowObject : ScreenObject {
             const double zs = 65533.0000152 / depth + 1.0 / 65535.0;  // the depth as the engine's clip space keeps it
             if (std::fabs(sx) > 400 || std::fabs(sy) > 300 || zs > 24000) continue;
             const double scale = std::max(f.size / depth, 0.1875);
-            double a = zs > 20000 ? (24000 - zs) / 1000 : (zs < 3000 ? zs / 3000 : 1.0);
+            // FIDELITY: read 0x810958C2: the far flakes fade over the last 4000.
+            double a = zs > 20000 ? (24000 - zs) / 4000 : (zs < 3000 ? zs / 3000 : 1.0);
             if (f.p[1] > -2) a *= -0.5 * f.p[1];  // fades out in the last two units above the ground
             a = std::min(a, 1.0);
             if (a <= 0) continue;
@@ -554,7 +568,8 @@ struct LightBallObject : ScreenObject {
         fill(base);
         if (base.alpha <= 0) return;
         std::vector<double> p = pos.value();
-        for (int k = 0; k < 3; ++k) {
+        // FIDELITY: read 0x81090670: the outer glow (+0xD4), the middle one (+0x74), then the core (+0x14) on top.
+        for (int k = 2; k >= 0; --k) {
             if (!parts[k]) continue;
             DrawItem item = base;
             item.image = parts[k];
@@ -648,10 +663,10 @@ struct NaviObject : ScreenObject {
     std::shared_ptr<Image> work;
     std::array<std::array<uint8_t, 4>, 256> colours{};
     bool dirty = false;
-    // Dot size and where node 0's dot is. The Vita's map (260x260, setMark 0x81095138) writes 4x4 dots, x = 4 * column
-    // and y = 4 * row - 4, two pixels higher in odd columns, from a base the picture's own grid puts at (2, 10)
-    // (hypothesis: the base pointer comes from the texture object, not traced).
-    int cell = 2, x0 = 3, y0 = 5, odd_up = 1;
+    // FIDELITY: read 0x81095138 (setMark) and 0x8109AD80 (its base: the picture's pixel (0, 0), after the palette). The map is
+    // 260x260 with 4x4 dots at x = 4 * column, y = 4 * row - 4, two pixels higher in odd columns; so the scripts' cursor
+    // (NodeMapNavi.setCursor) is centred on its node's dot.
+    static constexpr int CELL = 4;
 
     std::unique_ptr<ScreenObject> clone() const override {
         auto copy = std::make_unique<NaviObject>(*this);
@@ -662,10 +677,10 @@ struct NaviObject : ScreenObject {
         static const uint8_t table[8] = {252, 253, 251, 254, 249, 248, 250, 255};  // 0x28AE58
         if (!work || node < 0) return;
         int col = int(node % 65), row = int(node / 65);
-        int x = cell * col + x0, y = y0 + cell * row - odd_up * (col & 1);
+        int x = CELL * col, y = CELL * row - 4 - 2 * (col & 1);
         uint8_t index = state < 0 ? 247 : table[state & 7];
-        for (int dy = 0; dy < cell; ++dy)
-            for (int dx = 0; dx < cell; ++dx) {
+        for (int dy = 0; dy < CELL; ++dy)
+            for (int dx = 0; dx < CELL; ++dx) {
                 int px = x + dx, py = y + dy;
                 if (px < 0 || py < 0 || px >= work->w || py >= work->h) continue;
                 std::memcpy(&work->px[(size_t(py) * size_t(work->w) + size_t(px)) * 4], colours[index].data(), 4);
@@ -734,6 +749,7 @@ struct ActorObject : ScreenObject {
     double offset[2] = {0, 0};
     double shift[2] = {ACTOR_SHIFT[0], ACTOR_SHIFT[1]};
     bool extra = false;  // an extra picture (set_extra), not a character
+    ExtraPlace place = ExtraPlace::Extra;
     int eye_face = 0, mouth_face = 0;
     int eye_phase = 0, mouth_phase = 2;
     int eye_steps = 0, mouth_steps = 0;
@@ -744,6 +760,9 @@ struct ActorObject : ScreenObject {
     int mouth_frame = 2;     // Vita: the mouth frame last shown (+0x22), the lip-synced one included
     int64_t draw_target = 0; // setDrawTarget: the uid of the cut-in window that draws this character, 0 on the screen
     double blush = 0, blush_target = 0, blush_left = 0, blush_accel = 0;
+    // FIDELITY: read 0x8108DF1E and 0x8108DF32: each step the engine stores level * opacity (at most 1), and a new order with a
+    // time starts from that.
+    double blush_shown = 0, sweat_shown = 0;
     double sweat = 0, sweat_target = 0, sweat_left = 0, sweat_accel = 0, sweat_drop = 0, sweat_drop_accel = 0;
 
     ActorObject(Graphics* g, int64_t id, int64_t lay) : gfx(g) {
@@ -788,7 +807,10 @@ struct ActorObject : ScreenObject {
         offset[0] = offset[1] = 0.0;
         shift[0] = shift[1] = 0.0;
         extra = true;
-        follow = 1.0;  // FIDELITY: read 0x81081D2A: the extra's body points at the world view, unconditionally
+        // FIDELITY: read 0x8100AC58 (ExtraPicture) and 0x8100A624 (StructPicture): in the world view. GalleryPicture's
+        // creator (0x8100D1FE) leaves the interface view, as a Sprite's.
+        follow = place == ExtraPlace::Gallery ? 0.0 : 1.0;
+        ui = place == ExtraPlace::Gallery;
         refresh();
     }
     void position(double out[2]) const {
@@ -804,7 +826,21 @@ struct ActorObject : ScreenObject {
         centre[1] = PIVOT[1] + (p[1] - PIVOT[1]) * z[1];
         scale[0] = z[0];
         scale[1] = z[1];
-        if (extra) {
+        if (extra && place == ExtraPlace::Gallery) {
+            // FIDELITY: read 0x81096600 (GalleryPicture's step): position P and scale Z as they are, drawn as a Sprite (0x8100F482,
+            // two texels per unit). GalleryView's own pan limits are those of a picture of 512 x 768 units.
+            ScreenObject::placement(centre, scale);
+        } else if (extra && place == ExtraPlace::Struct) {
+            // FIDELITY: read 0x8108ACC0 (StructPicture's step): 0.5 * P, scaled about its own centre by 1.5 * Z and by an
+            // aspect factor that depends on the turn; drawn as a Sprite (0x8100F482, two texels per unit, where
+            // ExtraPicture's draw 0x81010AA2 has four).
+            auto P = pos.value();
+            const double turn = spin.value() * PI, c2 = std::cos(turn) * std::cos(turn), s2 = 1.0 - c2;
+            centre[0] = P[0] * 0.5;
+            centre[1] = P[1] * 0.5;
+            scale[0] = 1.5 * z[0] * std::sqrt(c2 + s2 * (448.0 / 480.0) * (448.0 / 480.0));
+            scale[1] = 1.5 * z[1] * std::sqrt(c2 + s2 * (480.0 / 448.0) * (480.0 / 448.0));
+        } else if (extra) {
             // FIDELITY: read 0x8108BB0C (ExtraPicture's step): X = P.x * 0.5, Y = P.y * 0.5 - 8 (base 0x810AD928) plus
             // ofsX/ofsY, scale S = Z * (1.5, 1.6071428) (= 1.5 * 480/448), about (0, -22.5) (0x810AD930), as the
             // characters. In the port's canvas that is (0.75, 45/56) of the zoom; the album zooms its thumbnail sheet
@@ -904,9 +940,9 @@ struct ActorObject : ScreenObject {
     // groups (no turn, as Sprite's) it ends the face: blush and sweat at their targets clamped to 1, the sweat drop at
     // its end, the eyes' and the mouth's pending steps taken at once ((phase + steps) mod 4).
     void skip_face() {
-        blush = std::min(blush_target, 1.0);
+        blush = blush_shown = std::min(blush_target, 1.0);
         blush_left = 0.0;
-        sweat = std::min(sweat_target, 1.0);
+        sweat = sweat_shown = std::min(sweat_target, 1.0);
         sweat_left = 0.0;
         sweat_drop = 0.0;
         sweat_drop_accel = 0.0;
@@ -920,26 +956,27 @@ struct ActorObject : ScreenObject {
         blush_target = target;
         if (time <= 0) {
             blush = target;
+            blush_shown = std::min(target, 1.0);
             blush_left = 0.0;
         } else {
             blush_left = time;
-            blush_accel = (target - blush) / (time * time);
+            blush_accel = (target - blush_shown) / (time * time);
         }
     }
     void set_sweat(bool on, double time) {
         double target = on ? 1.0 : 0.0;
         sweat_target = target;
         if (time <= 0) {
-            sweat = target;
+            sweat = sweat_shown = target;
             sweat_left = 0.0;
             sweat_drop = 0.0;
             return;
         }
         // FIDELITY: read 0x8108CEDC (d1-face-animation.md, two readings): turning the sweat on with a time restarts the
         // fade from 0, and turning it off with a time takes the drop away at once.
-        if (on) sweat = 0.0;
+        if (on) sweat = sweat_shown = 0.0;
         sweat_left = time;
-        sweat_accel = (target - sweat) / (time * time);
+        sweat_accel = (target - sweat_shown) / (time * time);
         if (on) {
             sweat_drop = SWEAT_FALL;
             sweat_drop_accel = SWEAT_FALL / (time * time);
@@ -951,6 +988,9 @@ struct ActorObject : ScreenObject {
     void step(double dt) override {
         if (paused) return;
         ScreenObject::step(dt);
+        // FIDELITY: read 0x8108D6A8..0x8108D712 (the same step with a cut-in window): the colour is stepped twice, so a
+        // light order runs at double speed there. (The blush and sweat sprites keep the first value, one step behind.)
+        if (draw_target && !extra) light.step(dt);
         bool changed = false;
         if (blush_left > 0) {
             blush_left = std::max(blush_left - dt, 0.0);
@@ -963,7 +1003,10 @@ struct ActorObject : ScreenObject {
             if (sweat_drop_accel != 0.0) sweat_drop = sweat_drop_accel * std::pow(sweat_left, 2.0);
             changed = true;
         }
-        if (eye_steps && alpha.value()[0] >= 1.0) {
+        const double opacity = alpha.value()[0];
+        blush_shown = std::min(blush * opacity, 1.0);
+        sweat_shown = std::min(sweat * opacity, 1.0);
+        if (eye_steps && opacity >= 1.0) {
             if (eye_timer < eye_time) {
                 eye_timer += dt;
             } else {
@@ -1549,10 +1592,6 @@ int64_t Graphics::new_navi(int64_t layer) {
             obj->image = std::make_shared<Image>(*img);
             obj->rect[2] = w;
             obj->rect[3] = h;
-            obj->cell = 4;
-            obj->x0 = 2;
-            obj->y0 = 6;
-            obj->odd_up = 2;
         }
         return add(std::move(obj));
     }
@@ -1855,8 +1894,9 @@ int64_t Graphics::new_actor(int64_t character, int64_t cloth, int64_t pose, int6
     return add(std::move(obj));
 }
 
-int64_t Graphics::new_extra(int64_t size, int64_t picture, int64_t variant, int64_t layer) {
+int64_t Graphics::new_extra(int64_t size, int64_t picture, int64_t variant, int64_t layer, ExtraPlace place) {
     auto obj = std::make_unique<ActorObject>(this, 0, layer);
+    obj->place = place;
     obj->set_extra(size, picture, variant);
     return add(std::move(obj));
 }
@@ -2302,7 +2342,8 @@ std::shared_ptr<const Scene> Graphics::scene() const {
         for (const auto& [uid, obj] : objects) {
             const ScreenObject* o = obj.get();
             if (auto* actor = dynamic_cast<const ActorObject*>(o)) {
-                if (!actor->draw_target) sorted[o->layer].push_back({actor->zoom.parts[0].current.at(0), o});
+                // GalleryPicture is in list 1, not sorted (its creator, 0x8100D1FE).
+                if (!actor->draw_target && actor->place != ExtraPlace::Gallery) sorted[o->layer].push_back({actor->zoom.parts[0].current.at(0), o});
             } else if (o->depth >= 0) {
                 sorted[o->layer].push_back({o->depth, o});
             } else if (!dynamic_cast<const EventPicExObject*>(o) &&
@@ -3058,7 +3099,8 @@ void install_graphics(VM& vm) {
         // the back and the marker in front.
         for (int i : {6, 5, 7, 4, 3, 2, 1, 0}) {
             if (ic.tex[i] <= 0) continue;
-            ic.kids[i] = g->new_sprite(ic.tex[i], ic.variant[i], ic.layer);
+            // FIDELITY: read 0x8100C364 and 0x81092C18: the hexagon is on the icon's layer, every other part one above.
+            ic.kids[i] = g->new_sprite(ic.tex[i], ic.variant[i], ic.layer + (i == 0 ? 0 : 1));
             if (ScreenObject* o = g->get(ic.kids[i])) o->alpha.parts[0].start({0.0}, 0, 0);
         }
         icon_place(ic, 0, 0);
@@ -3316,8 +3358,8 @@ void install_graphics(VM& vm) {
         }
         return st[b];
     };
-    // FIDELITY: read 0x81088B70 (BG_Picture's slot 34), 0x8108B9AC (the extras') and 0x810964C8 (EventPicEx's, the gallery's
-    // object): their skip also ends the turn's two components (+0x23C, +0x250), which Sprite's does not.
+    // FIDELITY: read 0x81088B70 (BG_Picture's slot 34), 0x8108B9AC (the extras'), 0x810964C8 (EventPicEx's, the gallery's
+    // object) and 0x81087344 (a Sprite's picture): their skip also ends the turn's two components (+0x23C, +0x250).
     PrimFn skip_turn = [target](VM&, Thread&, std::vector<Value>& st, size_t b, Method&) -> Value {
         ScreenObject* obj = target(st, b);
         if (obj) {
@@ -3356,11 +3398,13 @@ void install_graphics(VM& vm) {
     });
     prim("Sprite", 2, attach);
     prim("Sprite", 3, destruct);
-    // setTex(texture, variant): the same picture lookup as the constructor, applied to a live object
-    // (NodeMapArea uses it to swap the location thumbnail).
+    // A Sprite is one of two objects (FIDELITY: read 0x81010EAC): texture 0 makes a plain rectangle (0x81008080, vtable
+    // 0x810C08B8), whose setTex and spin are empty functions; any other texture makes the picture (0x8107FA48, vtable
+    // 0x810C0CA8), whose pause is empty.
+    // setTex(texture, variant): FIDELITY: read 0x81085D04: the entry's picture, the corner back to 0 and the entry's size.
     prim("Sprite", 4, [g, arg, target](VM&, Thread&, std::vector<Value>& st, size_t b, Method&) -> Value {
         ScreenObject* obj = target(st, b);
-        if (obj) {
+        if (obj && obj->image) {
             int64_t tmp = g->new_sprite(int_of(arg(st, b, 0)), int_of(arg(st, b, 1)), obj->layer);
             if (ScreenObject* t = g->get(tmp)) {
                 obj->image = t->image;
@@ -3378,13 +3422,22 @@ void install_graphics(VM& vm) {
     prim("Sprite", 9, animate(0, 1, true));
     prim("Sprite", 10, animate(2, 2, true));
     prim("Sprite", 11, animate(3, 2, true));
-    prim("Sprite", 12, spin);
+    prim("Sprite", 12, [spin, target](VM& vm, Thread& t, std::vector<Value>& st, size_t b, Method& m) -> Value {
+        ScreenObject* obj = target(st, b);  // FIDELITY: read 0x810871DC (the picture's slot 25)
+        return obj && !obj->image ? st[b] : spin(vm, t, st, b, m);
+    });
     prim("Sprite", 13, vibrate(0, 1));
     prim("Sprite", 14, vibrate(1, 3, 1));
     prim("Sprite", 15, vibrate(2, 2));
     prim("Sprite", 16, vibrate(3, 2));
-    prim("Sprite", 17, skip);
-    prim("Sprite", 18, pause);
+    // FIDELITY: read 0x81087344 (the picture: its skip also ends the turn's two components) and 0x81085444 (the rectangle,
+    // which never turns, so skip_turn leaves it as it is).
+    prim("Sprite", 17, skip_turn);
+    // FIDELITY: read 0x81083FD0 (the picture: empty) and 0x81085534 (the rectangle: the flag). No script pauses a Sprite.
+    prim("Sprite", 18, [pause, target](VM& vm, Thread& t, std::vector<Value>& st, size_t b, Method& m) -> Value {
+        ScreenObject* obj = target(st, b);
+        return obj && obj->image ? st[b] : pause(vm, t, st, b, m);
+    });
 
     // --- FontChar, FontCharEx, FontChar2 --------------------------------------------------------
     auto char_new = [g, arg, self_iv](int font) -> PrimFn {
@@ -3563,16 +3616,22 @@ void install_graphics(VM& vm) {
     prim("ExtraPicture", 0, [g, arg](VM&, Thread&, std::vector<Value>& st, size_t b, Method&) -> Value {
         return Value::boolean(g->preload_extra(int_of(arg(st, b, 0)), int_of(arg(st, b, 1)), int_of(arg(st, b, 2))));
     });
-    prim("ExtraPicture", 1, [g, arg, self_iv](VM&, Thread&, std::vector<Value>& st, size_t b, Method&) -> Value {
-        const Value& source = arg(st, b, 4);
-        bool has_source = !(source.tag == Tag::Nil || source.tag == Tag::False || (source.tag == Tag::Int && source.i == 0));
-        if (has_source)
-            self_iv(st, b).at(0) = Value::integer(g->clone(int_of(source)));
-        else
-            self_iv(st, b).at(0) = Value::integer(g->new_extra(int_of(arg(st, b, 0)), int_of(arg(st, b, 1)),
-                                                               int_of(arg(st, b, 2)), int_of(arg(st, b, 3))));
-        return st[b];
-    });
+    // initialize(size, picture, variant, layer, source) of ExtraPicture, GalleryPicture and StructPicture: the picture
+    // (0x8100A670, 0x8100D1FE, 0x8100A03E), or a clone of `source` (0x8100D81C); each class is placed its own way
+    // (ActorObject::placement).
+    auto extra_as = [g, arg, self_iv](ExtraPlace place) -> PrimFn {
+        return [=](VM&, Thread&, std::vector<Value>& st, size_t b, Method&) -> Value {
+            const Value& source = arg(st, b, 4);
+            const bool has_source =
+                !(source.tag == Tag::Nil || source.tag == Tag::False || (source.tag == Tag::Int && source.i == 0));
+            self_iv(st, b).at(0) = Value::integer(
+                has_source ? g->clone(int_of(source))
+                           : g->new_extra(int_of(arg(st, b, 0)), int_of(arg(st, b, 1)), int_of(arg(st, b, 2)),
+                                          int_of(arg(st, b, 3)), place));
+            return st[b];
+        };
+    };
+    prim("ExtraPicture", 1, extra_as(ExtraPlace::Extra));
     prim("ExtraPicture", 2, destruct);
     prim("ExtraPicture", 3, update);
     prim("ExtraPicture", 4, [actor_of, arg](VM&, Thread&, std::vector<Value>& st, size_t b, Method&) -> Value {
@@ -3592,14 +3651,8 @@ void install_graphics(VM& vm) {
     prim("ExtraPicture", 14, pause);
 
     // --- StructPicture: the memories that drift across the staff roll (Ending) ---------------------
-    // K2R_CObjStructPic::setPic2 (0x198208) formats the same `stand/x%c_%c%c` as an extra picture, so the object is
-    // one (initialize(size, picture, variant, layer, source) at 0x114F18 has ExtraPicture's arguments); spin
-    // (0x1984F0) turns it as Sprite#spin does. APPROXIMATION: the engine draws it through its own sprite string
-    // (K2R_CSprStr), not modelled; the picture, placement, fades and turning are the extra picture's.
-    if (ClassObj* c = vm.find_class("ExtraPicture")) {
-        auto it = c->prims.find(1);
-        if (it != c->prims.end()) prim("StructPicture", 0, it->second);
-    }
+    // FIDELITY: read 0x8100395A (creator 0x8100A03E): ExtraPicture's arguments and picture names, its own class.
+    prim("StructPicture", 0, extra_as(ExtraPlace::Struct));
     prim("StructPicture", 1, spin);
 
     // --- Small ones (2026-10-17, read from the natives at 0x10D988, 0x112530, 0x10F528) -------------------------
@@ -3785,8 +3838,9 @@ void install_graphics(VM& vm) {
     prim("EventPicture", 3, [target, arg](VM&, Thread&, std::vector<Value>& st, size_t b, Method&) -> Value {
         if (auto* p = dynamic_cast<EventPicExObject*>(target(st, b))) {
             p->character = int_of(arg(st, b, 0));
-            const Value& v = arg(st, b, 1);
-            p->lip_sync = !(v.tag == Tag::Nil || v.tag == Tag::False || (v.tag == Tag::Int && v.i == 0));
+            // FIDELITY: read 0x81002D32: the engine compares the first argument, the character's number, with `true` (the PS2's
+            // 0x113950 does too), so any call turns the lip sync off for good, whatever the flag. It starts on (0x8100996C).
+            p->lip_sync = false;
         }
         return st[b];
     });
@@ -3801,6 +3855,9 @@ void install_graphics(VM& vm) {
         ClassObj* gallery = vm.find_class("GalleryPicture");
         if (extra && gallery)
             for (const auto& [n, fn] : extra->prims) gallery->prims[n] = fn;
+        // FIDELITY: read 0x8100D1FE: its own class; pause (15) is an empty slot, and no script calls it.
+        prim("GalleryPicture", 1, extra_as(ExtraPlace::Gallery));
+        prim("GalleryPicture", 15, [](VM&, Thread&, std::vector<Value>& st, size_t b, Method&) -> Value { return st[b]; });
     }
 
     vm.on_tick = [g](VM&) { g->step(1.0); };

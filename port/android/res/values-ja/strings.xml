@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Open Amagami</string>
+    <string name="welcome">このアプリにはご自身のゲームデータ(PS Vita版「アマガミ エビコレ+」PCSG00291、復号済み)が必要です。フォルダーを端末に置いて(例: Downloadの中。Download自体は選べません)選んでください。アプリ内に約3GBコピーします。</string>
+    <string name="ready">準備ができました。セーブデータはアプリ内にあります。アンインストールの前に書き出してください。</string>
+    <string name="play">ゲームを始める</string>
+    <string name="choose">ゲームのフォルダーを選ぶ</string>
+    <string name="choose_again">ゲームをもう一度取り込む</string>
+    <string name="export_saves">セーブデータを書き出す</string>
+    <string name="import_saves">セーブデータを取り込む</string>
+    <string name="searching">ゲームを探しています…</string>
+    <string name="not_found">ゲームが見つかりません。AMAGAMI.IMG、SCENARIO.CPK、graph、sound のあるフォルダーを選んでください。</string>
+    <string name="no_space">空き容量が足りません(約%1$.1f GB必要)。</string>
+    <string name="copying">コピー中: %1$.2f / %2$.2f GB</string>
+    <string name="cancelled">中止しました。もう一度選ぶと続きから始めます。</string>
+    <string name="imported">コピーが終わりました。</string>
+    <string name="exported">書き出しました。</string>
+    <string name="restored">取り込みました。</string>
+    <string name="no_saves">セーブデータがありません。</string>
+    <string name="failed">できませんでした: %1$s</string>
+    <string name="settings">設定</string>
+    <string name="data">セーブデータとゲーム</string>
+    <string name="touch_buttons">タッチボタン</string>
+    <string name="touch_help">左右の場所をタッチしてボタンを選びます。ゲーム中は歯車でこの画面を開けます。</string>
+    <string name="touch_pick">この場所のボタン</string>
+    <string name="touch_size">大きさ</string>
+    <string name="touch_opacity">不透明度</string>
+    <string name="touch_reset">ボタンを初期設定に戻す</string>
+    <string name="picture">画面</string>
+    <string name="aspect">画面の形</string>
+    <string name="filter">画面フィルター</string>
+    <string name="render">描画の解像度</string>
+    <string name="brightness">明るさ</string>
+    <string name="fps">フレームカウンター</string>
+    <string name="game">ゲーム</string>
+    <string name="ffspeed">早送りの速さ</string>
+    <string name="splash">起動ロゴ</string>
+    <string-array name="sizes">
+        <item>小</item>
+        <item>標準</item>
+        <item>大</item>
+    </string-array>
+    <string-array name="aspects">
+        <item>収める</item>
+        <item>収める(ぼかし)</item>
+        <item>埋める</item>
+        <item>引き伸ばし</item>
+    </string-array>
+    <string-array name="filters">
+        <item>なめらか</item>
+        <item>シャープ</item>
+        <item>バイキュービック</item>
+        <item>ランチョス</item>
+        <item>鮮明</item>
+        <item>ドット</item>
+    </string-array>
+    <string-array name="renders">
+        <item>自動</item>
+        <item>1倍(省電力)</item>
+        <item>2倍</item>
+        <item>3倍</item>
+    </string-array>
+    <string-array name="off_on">
+        <item>オフ</item>
+        <item>オン</item>
+    </string-array>
+    <string-array name="speeds">
+        <item>2倍</item>
+        <item>4倍</item>
+        <item>8倍</item>
+        <item>最大</item>
+    </string-array>
+    <string-array name="actions">
+        <item>なし</item>
+        <item>早送り</item>
+        <item>○ 決定</item>
+        <item>✕ 戻る</item>
+        <item>△ メニュー</item>
+        <item>□ 四角</item>
+        <item>L1 履歴</item>
+        <item>R1 文章を隠す</item>
+        <item>L2</item>
+        <item>R2</item>
+        <item>START</item>
+        <item>SELECT (ヘルプ)</item>
+        <item>十字キー 上</item>
+        <item>十字キー 下</item>
+        <item>十字キー 左</item>
+        <item>十字キー 右</item>
+    </string-array>
+    <string name="pin">ゲームのアイコンをホーム画面に追加</string>
+    <string name="back_to_game">ゲームに戻る</string>
+</resources>

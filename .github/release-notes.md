@@ -2,12 +2,16 @@
 
 - **[open-amagami-windows-x64.zip](https://github.com/hokagocafe/open-amagami/releases/download/TAG/open-amagami-windows-x64.zip)**, for Windows 10 and 11. Nothing else to install.
 - **[open-amagami-linux-x64.zip](https://github.com/hokagocafe/open-amagami/releases/download/TAG/open-amagami-linux-x64.zip)**, for 64-bit Linux (glibc 2.35 or newer, OpenGL 3.3). It carries its own SDL3; run `./amagami`.
+- **[open-amagami-android.apk](https://github.com/hokagocafe/open-amagami/releases/download/TAG/open-amagami-android.apk)** (preview), for 64-bit phones with Android 8 or newer.
 
-Both are in *Assets* below. You need **your own copy** of *Amagami ebKore+* for PS Vita (`PCSG00291`), decrypted: the game's folder or a Vita3K install, Japanese or with the English fan translation v1.1. Nothing of the game is in these downloads.
+All are in *Assets* below. You need **your own copy** of *Amagami ebKore+* for PS Vita (`PCSG00291`), decrypted: the game's folder or a Vita3K install, Japanese or with the English fan translation v1.1. Nothing of the game is in these downloads.
 
-## What's new in v0.4.1
+## What's new in v0.4.2
 
-- **Linux is portable too.** Saves, settings and the game copy now stay in `portable-data` beside the program, as on Windows. If you ran v0.4.0, the first start copies everything from `~/.local/share/open-amagami` and asks whether to delete that folder.
+- **Android, as a preview.** The game runs on 64-bit phones with Android 8 or newer, with touch controls you can arrange. It has been tried on a single phone so far, so please [tell us](https://github.com/hokagocafe/open-amagami/issues) how it does on yours. Steps are in the [README](https://github.com/hokagocafe/open-amagami#android).
+- **Closer to the Vita.** Snow, light, blushing, sweat and picture transitions follow the original program's own steps in more cases, and the day map's small dots stand where they should.
+
+Since v0.4.1, Linux keeps everything in `portable-data` beside the program. If you ran v0.4.0, the first start copies your data over.
 
 ## New in v0.4
 
@@ -33,6 +37,6 @@ Windows may warn that the program is not recognised: press **More info**, then *
 
 Updating: unpack the new zip over the old one (keep the `portable-data` folder); saves and settings are kept. The launcher tells you when a new version is out. More help in the [README](https://github.com/hokagocafe/open-amagami#readme).
 
-The zips' SHA-256 are in `SHA256SUMS.txt`, built by this repository's workflow from the tagged source.
+The zips' SHA-256 are in `SHA256SUMS.txt`, built by this repository's workflow from the tagged source. The Android package is built and signed by us from the same source; its SHA-256 is in `open-amagami-android.apk.sha256`.
 
 ---

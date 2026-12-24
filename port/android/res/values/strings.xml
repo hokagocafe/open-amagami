@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Open Amagami</string>
+    <string name="welcome">This app needs your own copy of the game: the PS Vita version of Amagami ebKore+ (PCSG00291), already decrypted. Put its folder on this phone (inside Download, for example: Android does not let you choose Download itself), then choose it. The app makes its own copy (about 3 GB); afterwards you can delete yours.</string>
+    <string name="ready">The game is ready. Saves are kept in the app: export them before uninstalling it.</string>
+    <string name="play">Start game</string>
+    <string name="choose">Choose the game folder</string>
+    <string name="choose_again">Import the game again</string>
+    <string name="export_saves">Export saves</string>
+    <string name="import_saves">Import saves</string>
+    <string name="searching">Looking for the game…</string>
+    <string name="not_found">The game was not found in that folder. Choose the one that holds AMAGAMI.IMG, SCENARIO.CPK, graph and sound.</string>
+    <string name="no_space">Not enough free space: about %1$.1f GB are needed.</string>
+    <string name="copying">Copying: %1$.2f of %2$.2f GB</string>
+    <string name="cancelled">Cancelled. Choosing the folder again goes on from where it stopped.</string>
+    <string name="imported">The game was copied.</string>
+    <string name="exported">The saves were exported.</string>
+    <string name="restored">The saves were imported.</string>
+    <string name="no_saves">That file holds no saves of the game.</string>
+    <string name="failed">It could not be done: %1$s</string>
+    <string name="settings">Settings</string>
+    <string name="data">Saves and game files</string>
+    <string name="touch_buttons">Touch buttons</string>
+    <string name="touch_help">Touch a place at the sides to choose its button. In the game, the gear opens this screen.</string>
+    <string name="touch_pick">Button for this place</string>
+    <string name="touch_size">Size</string>
+    <string name="touch_opacity">Opacity</string>
+    <string name="touch_reset">Back to the default buttons</string>
+    <string name="picture">Picture</string>
+    <string name="aspect">Screen shape</string>
+    <string name="filter">Screen filter</string>
+    <string name="render">Render scale</string>
+    <string name="brightness">Brightness</string>
+    <string name="fps">Frame counter</string>
+    <string name="game">Game</string>
+    <string name="ffspeed">Fast forward speed</string>
+    <string name="splash">Splash screen</string>
+    <string-array name="sizes">
+        <item>Small</item>
+        <item>Normal</item>
+        <item>Large</item>
+    </string-array>
+    <string-array name="aspects">
+        <item>Fit</item>
+        <item>Fit, blurred edges</item>
+        <item>Fill (crops)</item>
+        <item>Stretch</item>
+    </string-array>
+    <string-array name="filters">
+        <item>Smooth</item>
+        <item>Sharp</item>
+        <item>Bicubic</item>
+        <item>Lanczos</item>
+        <item>Sharpen</item>
+        <item>Pixels</item>
+    </string-array>
+    <string-array name="renders">
+        <item>Automatic</item>
+        <item>1x (saves battery)</item>
+        <item>2x</item>
+        <item>3x</item>
+    </string-array>
+    <string-array name="off_on">
+        <item>Off</item>
+        <item>On</item>
+    </string-array>
+    <string-array name="speeds">
+        <item>2x</item>
+        <item>4x</item>
+        <item>8x</item>
+        <item>Fastest</item>
+    </string-array>
+    <string-array name="actions">
+        <item>Nothing</item>
+        <item>Fast forward</item>
+        <item>○ Confirm</item>
+        <item>✕ Cancel</item>
+        <item>△ Menu</item>
+        <item>□ Square</item>
+        <item>L1 Backlog</item>
+        <item>R1 Hide the text</item>
+        <item>L2</item>
+        <item>R2</item>
+        <item>Start</item>
+        <item>Select (help)</item>
+        <item>D-pad up</item>
+        <item>D-pad down</item>
+        <item>D-pad left</item>
+        <item>D-pad right</item>
+    </string-array>
+    <string name="pin">Game icon on the home screen</string>
+    <string name="back_to_game">Back to the game</string>
+</resources>

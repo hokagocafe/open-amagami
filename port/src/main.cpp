@@ -15,6 +15,7 @@
 #include "menu_pointer.hpp"
 #include "mouse_menus.hpp"
 #include "cursor_art.hpp"
+#include "route.hpp"
 #include "sampler.hpp"
 #include "vm.hpp"
 #ifdef AMG_GL
@@ -255,6 +256,9 @@ int main(int argc, char** argv) {
         }
         std::unique_ptr<AudioEngine> audio;
         std::vector<int16_t> pcm;
+        std::vector<uint64_t> heard;  // --audio: the hash (FNV-1a) of the sound of every AUDIO_SPAN ticks, for tools/replay_win.py
+        int64_t heard_ticks = 0;
+        constexpr int64_t AUDIO_SPAN = 600;
         if (list_prims) audio_on = true;
         if (!shots.empty() || !wav.empty() || !scene.empty() || audio_on || !mouse.empty()) {  // the screen-object model is on only when a picture or sound is asked for
             install_graphics(vm);
@@ -268,9 +272,11 @@ int main(int argc, char** argv) {
                 auto previous = vm.on_tick;
                 vm.on_tick = [&, previous](VM& v) {
                     if (previous) previous(v);
-                    if (wav.empty()) {  // --audio: the engine advances one frame, the sound is dropped
+                    if (wav.empty()) {  // --audio: the engine advances one frame, only the sound's hash is kept
                         int16_t frame[size_t(AUDIO_RATE / 60) * 2];
                         audio->render(frame, size_t(AUDIO_RATE / 60));
+                        if (heard_ticks++ % AUDIO_SPAN == 0) heard.push_back(14695981039346656037ull);
+                        for (int16_t s : frame) heard.back() = (heard.back() ^ uint16_t(s)) * 1099511628211ull;
                         return;
                     }
                     size_t at = pcm.size();
@@ -378,6 +384,13 @@ int main(int argc, char** argv) {
                     std::fprintf(stderr, "mouse %lld %c sel=%s%.0f,%.0f tgt=%s%.0f,%.0f on=%d mask=%d arrow=%d\n", (long long)v.tick, p.kind,
                                  p.has_sel ? "" : "!", p.sel_x, p.sel_y, p.has_tgt ? "" : "!", p.tgt_x, p.tgt_y, int(p.on), v.pointer_mask, arrows);
                 }
+            };
+        }
+        if (const char* path = std::getenv("AMG_ROUTE")) {  // play a route by the game's state (route.hpp, tools/route.py)
+            auto previous = vm.on_tick;
+            vm.on_tick = [previous, driver = std::make_shared<amg::RouteDriver>(path)](VM& v) {
+                if (previous) previous(v);
+                driver->step(v);
             };
         }
         // AMG_PROGRESS=N: every N ticks a line with the tick, the instructions, the main thread's innermost method and
@@ -520,6 +533,7 @@ int main(int argc, char** argv) {
                 std::printf("    at %s.%s (instruction %d)\n", th->frames[i].method->cls->name.c_str(),
                             th->frames[i].method->name.c_str(), th->frames[i].pc);
         }
+        for (size_t i = 0; i < heard.size(); ++i) std::printf("audio %lld %016llx\n", (long long)(int64_t(i) * AUDIO_SPAN), (unsigned long long)heard[i]);
         if (!wav.empty()) {  // 16-bit stereo PCM at 44.1 kHz, one frame's worth per script frame
             std::ofstream w(wav, std::ios::binary);
             auto u32 = [&](uint32_t x) { for (int i = 0; i < 4; ++i) w.put(char((x >> (8 * i)) & 0xFF)); };

@@ -319,6 +319,7 @@ struct VM {
     std::condition_variable cv;
     std::vector<std::tuple<int64_t, int64_t, int>> presses;  // first tick, last tick, button mask
     std::function<void(VM&)> on_tick;
+    int route_prev = 0, route_mask = 0;  // what the route driver presses (AMG_ROUTE, route.hpp): the last tick's and this one's
     int pointer_prev = 0;
     int pointer_mask = 0;
     bool mouse_shown = false;     // --mouse: the mouse has a place (for AMG_MOUSE_CURSOR_IN_SHOTS)

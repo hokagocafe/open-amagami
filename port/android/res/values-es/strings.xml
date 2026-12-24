@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Open Amagami</string>
+    <string name="welcome">Esta app necesita tu propia copia del juego: la versión de PS Vita de Amagami ebKore+ (PCSG00291), ya descifrada. Pon su carpeta en el teléfono (por ejemplo, dentro de Download: Android no deja elegir Download en sí) y elígela. La app hace su propia copia (unos 3 GB); después puedes borrar la tuya.</string>
+    <string name="ready">El juego está listo. Las partidas se guardan en la app: expórtalas antes de desinstalarla.</string>
+    <string name="play">Iniciar juego</string>
+    <string name="choose">Elegir la carpeta del juego</string>
+    <string name="choose_again">Importar el juego de nuevo</string>
+    <string name="export_saves">Exportar partidas</string>
+    <string name="import_saves">Importar partidas</string>
+    <string name="searching">Buscando el juego…</string>
+    <string name="not_found">No se encontró el juego en esa carpeta. Elige la que contiene AMAGAMI.IMG, SCENARIO.CPK, graph y sound.</string>
+    <string name="no_space">No hay espacio suficiente: hacen falta unos %1$.1f GB.</string>
+    <string name="copying">Copiando: %1$.2f de %2$.2f GB</string>
+    <string name="cancelled">Cancelado. Al elegir la carpeta otra vez, sigue donde quedó.</string>
+    <string name="imported">El juego quedó copiado.</string>
+    <string name="exported">Las partidas se exportaron.</string>
+    <string name="restored">Las partidas se importaron.</string>
+    <string name="no_saves">Ese archivo no contiene partidas del juego.</string>
+    <string name="failed">No se pudo: %1$s</string>
+    <string name="settings">Ajustes</string>
+    <string name="data">Partidas y archivos del juego</string>
+    <string name="touch_buttons">Botones táctiles</string>
+    <string name="touch_help">Toca un lugar de los costados para elegir su botón. En el juego, el engranaje abre esta pantalla.</string>
+    <string name="touch_pick">Botón para este lugar</string>
+    <string name="touch_size">Tamaño</string>
+    <string name="touch_opacity">Opacidad</string>
+    <string name="touch_reset">Volver a los botones originales</string>
+    <string name="picture">Imagen</string>
+    <string name="aspect">Forma de la pantalla</string>
+    <string name="filter">Filtro</string>
+    <string name="render">Resolución de dibujo</string>
+    <string name="brightness">Brillo</string>
+    <string name="fps">Contador de cuadros</string>
+    <string name="game">Juego</string>
+    <string name="ffspeed">Velocidad del avance rápido</string>
+    <string name="splash">Pantalla de inicio</string>
+    <string-array name="sizes">
+        <item>Pequeño</item>
+        <item>Normal</item>
+        <item>Grande</item>
+    </string-array>
+    <string-array name="aspects">
+        <item>Completa</item>
+        <item>Completa, bordes difuminados</item>
+        <item>Llenar (recorta)</item>
+        <item>Estirar</item>
+    </string-array>
+    <string-array name="filters">
+        <item>Suave</item>
+        <item>Nítido</item>
+        <item>Bicúbico</item>
+        <item>Lanczos</item>
+        <item>Realzado</item>
+        <item>Píxeles</item>
+    </string-array>
+    <string-array name="renders">
+        <item>Automática</item>
+        <item>1x (ahorra batería)</item>
+        <item>2x</item>
+        <item>3x</item>
+    </string-array>
+    <string-array name="off_on">
+        <item>No</item>
+        <item>Sí</item>
+    </string-array>
+    <string-array name="speeds">
+        <item>2x</item>
+        <item>4x</item>
+        <item>8x</item>
+        <item>Máxima</item>
+    </string-array>
+    <string-array name="actions">
+        <item>Nada</item>
+        <item>Avance rápido</item>
+        <item>○ Confirmar</item>
+        <item>✕ Cancelar</item>
+        <item>△ Menú</item>
+        <item>□ Cuadrado</item>
+        <item>L1 Historial</item>
+        <item>R1 Ocultar el texto</item>
+        <item>L2</item>
+        <item>R2</item>
+        <item>Start</item>
+        <item>Select (ayuda)</item>
+        <item>Cruceta arriba</item>
+        <item>Cruceta abajo</item>
+        <item>Cruceta izquierda</item>
+        <item>Cruceta derecha</item>
+    </string-array>
+    <string name="pin">Ícono del juego en el inicio</string>
+    <string name="back_to_game">Volver al juego</string>
+</resources>

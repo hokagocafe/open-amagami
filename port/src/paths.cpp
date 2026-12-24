@@ -24,7 +24,17 @@ std::string join(const std::string& a, const char* b) { return a.empty() ? std::
 
 }  // namespace
 
+namespace {
+std::string g_program_dir, g_data_dir;  // set_folders
+}
+
+void set_folders(const std::string& program, const std::string& data) {
+    g_program_dir = program;
+    g_data_dir = data;
+}
+
 std::string exe_dir() {
+    if (!g_program_dir.empty()) return g_program_dir;
 #ifdef _WIN32
     char path[MAX_PATH] = {};
     if (!GetModuleFileNameA(nullptr, path, MAX_PATH)) return "";
@@ -47,6 +57,7 @@ bool g_user_folder = false;
 // program (use_user_folder) does so; the tools keep their relative names. v0.4.0 kept the Linux data in the freedesktop folder
 // ($XDG_DATA_HOME/open-amagami); legacy_dir(true) names it so that the first start copies it here.
 std::string base() {
+    if (!g_data_dir.empty()) return g_data_dir;
     const std::string dir = exe_dir();
 #ifdef _WIN32
     if (!dir.empty()) return join(dir, "portable-data");

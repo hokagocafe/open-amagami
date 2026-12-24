@@ -5,7 +5,7 @@
 <h1 align="center">open-amagami</h1>
 
 <p align="center">
-  Play <i>Amagami</i> (PS Vita) on your Windows or Linux PC, from your own copy of the game.<br>
+  Play <i>Amagami</i> (PS Vita) on your Windows or Linux PC, or your Android phone, from your own copy of the game.<br>
   A free, non-profit fan project · <a href="https://hokagocafe.com">hokagocafe.com</a>
 </p>
 
@@ -13,6 +13,8 @@
   <a href="https://github.com/hokagocafe/open-amagami/releases/latest/download/open-amagami-windows-x64.zip"><b>⬇ Download for Windows</b></a>
   &nbsp;·&nbsp;
   <a href="https://github.com/hokagocafe/open-amagami/releases/latest/download/open-amagami-linux-x64.zip"><b>⬇ Download for Linux</b></a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/hokagocafe/open-amagami/releases/latest/download/open-amagami-android.apk"><b>⬇ Android (preview)</b></a>
   &nbsp;·&nbsp;
   <a href="https://github.com/hokagocafe/open-amagami/releases">All versions</a>
   &nbsp;·&nbsp;
@@ -30,7 +32,7 @@
 
 ---
 
-**open-amagami** runs the PS Vita version of *Amagami ebKore+* natively on Windows and Linux: no emulator, sharp at any window size, with a
+**open-amagami** runs the PS Vita version of *Amagami ebKore+* natively on Windows, Linux and (as a preview) Android: no emulator, sharp at any window size, with a
 gamepad, the keyboard or the mouse. It is a new program that reads the game's own files from **your copy** of the game.
 
 > **Nothing of the game is included here or in the download** (no pictures, sound, script or text). You need your own copy of the
@@ -40,7 +42,7 @@ gamepad, the keyboard or the mouse. It is a new program that reads the game's ow
 ## What you need
 
 - A PC with **Windows 10 or 11**, or **Linux** (64-bit, glibc 2.35 or newer: Ubuntu 22.04, Fedora 36, Debian 12, Arch and later)
-  with OpenGL 3.3.
+  with OpenGL 3.3. Or a 64-bit **Android** 8 phone or newer: see [Android](#android).
 - **Your own copy of *Amagami ebKore+* for PS Vita** (`PCSG00291`), decrypted: the game's folder as a decrypted dump has it
   (`AMAGAMI.IMG`, `SCENARIO.CPK`, `graph`, `sound` and the executable), or a Vita3K install. The Japanese original and the English
   fan translation v1.1 both work, including the executable supplied with that translation. The program checks the copy and tells
@@ -69,6 +71,22 @@ shortcut** (or run `amagami.exe shortcut`). Nothing else is put on the desktop o
 
 > Windows may say *"Windows protected your PC"* the first time, because the program is new and not signed. Press **More info**, then
 > **Run anyway**.
+
+## Android
+
+An early preview, tried on a single phone (Android 16) so far. Please [tell us](https://github.com/hokagocafe/open-amagami/issues) how it
+does on yours, with the model and the Android version.
+
+1. Download [open-amagami-android.apk](https://github.com/hokagocafe/open-amagami/releases/latest/download/open-amagami-android.apk) on the phone and open it. Android asks you to allow installs from
+   your browser, and may warn that it does not know the developer: the app is not on Google Play.
+2. Put your copy's folder on the phone, for example inside *Download*. If you want English, use a copy that already has the translation.
+3. In the app press **Choose the game folder**. It makes its own copy (about 3 GB); you can delete yours afterwards.
+4. Press **Start game**. The app can also put a shortcut with the game's icon on the home screen.
+
+A tap chooses and advances the text; two fingers, or Android's Back, go back. The gear beside the picture opens the settings, where you
+choose which buttons stand at the sides, their size and their opacity.
+
+**Uninstalling the app deletes your saves**: use **Export saves** first. To update, install the new `.apk` over the old one.
 
 ## Playing in English
 
@@ -180,12 +198,13 @@ cmake -S port -B build-win -G Ninja -DCMAKE_BUILD_TYPE=Release \
 
 The Linux program finds `skins/`, `script/`, `art/` and `data/` in `port/`. For Windows, CMake downloads SDL3 (checked against a
 fixed SHA-256) the first time and copies those folders and `SDL3.dll` beside `amagami.exe`; Visual Studio's tools also build it. Every release zip is built by the workflow in `.github/workflows` from the tagged source, and its
-SHA-256 is published with it.
+SHA-256 is published with it. The Android package is built and signed by us from the same source.
 
 | Folder | What |
 |---|---|
 | `port/src` | the engine, the window, the launcher |
 | `port/script` | our own classes that hook into the game's Settings screen (source and compiled) |
+| `port/android` | the Android app's own screens; `sh tools/android.sh` builds it |
 | `port/skins` | our button pictures |
 | `port/art`, `port/data` | the splash picture and the program's icon; the table of known versions of the game's files |
 | `tools/hokago` | the part of the shared tools needed to compile `port/script` |

@@ -4,6 +4,9 @@
 #include <cstring>
 #ifdef _WIN32
 #include <windows.h>
+#elif defined(__ANDROID__)
+#include "cp932.hpp"
+#include "ui_text.hpp"
 #else
 #include <iconv.h>
 #endif
@@ -127,6 +130,17 @@ std::string encode(const std::string& utf8) {
         char two[4] = {};
         const int got = WideCharToMultiByte(932, 0, &ch, 1, two, sizeof two, nullptr, nullptr);
         out.append(two, size_t(got > 0 ? got : 0));
+    }
+    return out;
+#elif defined(__ANDROID__)
+    std::string out;
+    for (wchar_t ch : ui::wide(utf8)) {
+        if (ch < 0x80) {
+            out += wide(std::string(1, char(ch)));
+        } else if (const unsigned code = cp932::from_unicode(unsigned(ch))) {
+            if (code > 0xFF) out += char(code >> 8);
+            out += char(code & 0xFF);
+        }
     }
     return out;
 #else

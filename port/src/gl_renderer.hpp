@@ -14,6 +14,7 @@
 namespace amg {
 
 struct Scene;  // gfx.hpp
+struct Image;
 
 class GlRenderer {
 public:
@@ -29,6 +30,8 @@ public:
     void draw_scene(const Scene& viewed);           // the scene (after Graphics::view_scene) onto the scene texture
     void upload_frame(const uint8_t* bgr);          // a finished software frame (3 bytes a pixel, top row first) instead
     void present(int back_w, int back_h);           // the current source into the bound default framebuffer, letterboxed
+    // A picture over the window after `present`: centre and size in window pixels from the top left (the touch buttons).
+    void overlay(const std::shared_ptr<Image>& image, float cx, float cy, float w, float h, float alpha, int back_w, int back_h);
     bool read_scene(std::vector<uint8_t>& rgb);     // the scene texture as RGB, top row first (at render scale 1 only)
     bool read_scene_scaled(std::vector<uint8_t>& rgb, int& w, int& h);
     bool read_window(std::vector<uint8_t>& rgb, int w, int h);  // the default framebuffer after `present` (test aid)

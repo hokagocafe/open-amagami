@@ -517,3 +517,14 @@ Confirmed: boots and plays sound on Linux (radeonsi); the Windows build boots un
 - **The one-click update from v0.3.0 to the SDL build: confirmed under wine.** The v0.3.0 zip from the public release (SHA-256 `8b0df145...`, as recorded) was unpacked. Then `AMG_UPDATE_BASE=http://127.0.0.1:8123/ AMG_UPDATE_TEST_TAG=v9.9.9 wine amagami.exe update install --yes` ran against a local server holding a zip that `package_release.py` made from the current `build/win-x64`. It downloaded, checked the SHA-256, installed, and replaced `amagami.exe` and `SDL3.dll` with the new ones. The new program then ran (`status`) and left no `.old` file. Not checked: the restart into the new program's window (under xvfb), and a real Windows machine (D-060).
 - **A v0.3 `config.ini` is read without harm (confirmed, Linux build).** The keys that v0.3 read and the SDL build no longer reads are `launcher_ui`, `source` and `textwin_top`; they are ignored. Every shared row takes the old values (`filter=lanczos`, `window=fullscreen` and the rest, `settings list`). The new rows (`aspect`, `ffmode`, `ffspeed`, `render`, `theme`) fall back to their defaults.
 - **No OpenGL 3.3.** The program cannot draw without it. The box now says to update the graphics driver, that v0.3 still works without it (from the releases page), and asks for a report with SDL's error line; it is translated. Built; not seen on screen: forcing a lower GL version with `MESA_GL_VERSION_OVERRIDE` under xvfb gave no clear result.
+
+## Android (preview, since v0.4.2)
+
+`sh tools/android.sh` builds the package without Gradle: CMake with the NDK (r28c), then aapt2, javac, d8 and apksigner. It is `arm64-v8a` only, for Android 8 and later, with SDL's official 3.4.18 `.aar` and OpenGL ES 3.0. `sh tools/android.sh vm` builds the machine alone.
+
+- **Coroutines:** Android's C library has no `swapcontext`, so `vm.cpp` switches stacks with a few lines of AArch64 assembly. Eight replays give the same pictures, script output and sound on a phone and on Linux (confirmed on one phone, Exynos, Android 16).
+- **Renderer:** the same shaders with an ES header chosen at start. `AMG_GL_ES=1` with `AMG_GL_COMPARE` tests that path on a computer.
+- **Launcher:** `port/android/java`. `SetupActivity` copies the player's game into the app's folder (the engine opens files by path, which a folder chosen through the system does not give) and carries the saves in and out as a zip. `GameActivity` is SDL's, in a process of its own. `SettingsActivity` writes the same `config.ini` the program reads.
+- **Touch** (class `Touch` in `sdl_main.cpp`): a tap is a click, a second finger a right click, a vertical drag the wheel. Eight buttons beside the picture can be chosen; the gear opens the settings.
+- **Background:** the machine and the sound stop, and go on where they were.
+- Not there: the text window, the updater, and adding the English patch to a Japanese copy.

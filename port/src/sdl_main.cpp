@@ -4,6 +4,12 @@
 // and its GL context. Not here yet: the launcher (LX-14), the updater, shortcuts and the F8 settings window (LX-15).
 
 #include <SDL3/SDL.h>
+#ifdef __ANDROID__
+#include <SDL3/SDL_main.h>  // main() is called by SDL's activity
+#ifdef __ANDROID__
+#include <jni.h>
+#endif
+#endif
 
 #include <csignal>
 
@@ -111,6 +117,7 @@ std::atomic<bool> turbo{false};
 std::atomic<int> g_ff_speed{0};       // fast forward: 0 as fast as possible, else that many times the normal rate
 std::atomic<int> g_cursor_idle_ms{3000};  // the cursor hides after this long without mouse motion (0: never)
 std::atomic<bool> g_ff_toggle{false};  // Tab turns fast forward on and off instead of being held
+std::atomic<bool> g_background{false};  // Android: another app is in front or the screen is off, the machine waits
 std::atomic<bool> g_paused{false};  // F8: the options are open over the game, the machine waits         // Tab held: the game runs unpaced (testing)
 std::atomic<int> held{0}, pad_held{0}, menu_held{0};
 std::array<int, 4> pad_axes{};
@@ -185,6 +192,9 @@ input::Settings input_settings_from(const std::function<std::string(const char*)
     in.confirm = confirm == "south" ? 0 : confirm == "east" ? 1 : -1;
     in.fallback = fallback == "xbox" ? input::Family::Xbox : input::Family::PlayStation;
     in.forced = glyphs == "keyboard" ? 0 : glyphs == "xbox" ? 1 : glyphs == "playstation" ? 2 : -1;
+#ifdef __ANDROID__
+    if (in.forced < 0) in.forced = 2;  // the touch buttons are the console's
+#endif
     return in;
 }
 
@@ -557,7 +567,7 @@ void SDLCALL feed_device(void*, SDL_AudioStream* stream, int additional, int) {
         const size_t n = std::min(out.size(), g_sound.size());
         std::copy(g_sound.begin(), g_sound.begin() + std::ptrdiff_t(n), out.begin());
         g_sound.erase(g_sound.begin(), g_sound.begin() + std::ptrdiff_t(n));
-        if (n < out.size() && g_sound_started && !g_paused) {
+        if (n < out.size() && g_sound_started && !g_paused && !g_background) {
             static const bool report = std::getenv("AMG_PROFILE") != nullptr;  // each time the device ran dry (tools/tour.py)
             if (report) std::fprintf(stderr, "UNDERRUN %zu of %zu samples, cushion %zu at frame %lld\n", n, out.size(), g_target.load(), latest_tick.load());
             g_target = std::min(CUSHION_MAX, g_target.load() + CUSHION_STEP);
@@ -597,6 +607,277 @@ int scripted_buttons() {
 }
 
 Skins g_skins;
+
+// --- Touch (docs/technical/android-design.md) -------------------------------------------------------
+// The game is driven as with the mouse: a tap is a click, a second finger the right click, a vertical drag the wheel, a
+// horizontal one a drag. The console's other buttons stand in the bars beside the picture.
+struct TouchAction {
+    const char* name;     // in config.ini: touch_l1 to touch_l4 and touch_r1 to touch_r4, the places from the top ("none": empty)
+    int mask;             // the game's button; 0: fast forward, on and off
+    const char* picture;
+    ImagePtr image;
+};
+TouchAction g_touch_actions[] = {
+    {"ff", 0, "", nullptr},          {"start", 2048, "options", nullptr}, {"select", 256, "share", nullptr},
+    {"l", 4, "l1", nullptr},         {"r", 8, "r1", nullptr},             {"l2", 1, "l2", nullptr},
+    {"r2", 2, "r2", nullptr},        {"triangle", 16, "triangle", nullptr}, {"square", 128, "square", nullptr},
+    {"cancel", 64, "cross", nullptr}, {"confirm", 32, "circle", nullptr},
+    {"up", 4096, "dpad_up", nullptr}, {"down", 16384, "dpad_down", nullptr},
+    {"left", 32768, "dpad_left", nullptr}, {"right", 8192, "dpad_right", nullptr},
+};
+constexpr int TOUCH_PLACES = 8;  // the left bar's four, then the right one's (SettingsActivity.java has the same defaults)
+const char* const TOUCH_DEFAULTS[TOUCH_PLACES] = {"ff", "start", "l", "r", "triangle", "square", "confirm", "cancel"};
+constexpr int TOUCH_GEAR = TOUCH_PLACES;  // under the left bar's four: opens the app's settings; always there
+ImagePtr g_gear;
+
+// A cog on a dark disc, drawn here (4 x 4 samples a pixel).
+ImagePtr gear_picture() {
+    constexpr int N = 96, S = 4;
+    auto img = std::make_shared<Image>();
+    img->w = img->h = N;
+    img->px.assign(size_t(N) * N * 4, 0);
+    for (int y = 0; y < N; ++y)
+        for (int x = 0; x < N; ++x) {
+            int disc = 0, cog = 0;
+            for (int k = 0; k < S * S; ++k) {
+                const float dx = (float(x) + (float(k % S) + 0.5f) / S) / N * 2 - 1, dy = (float(y) + (float(k / S) + 0.5f) / S) / N * 2 - 1;
+                const float d = std::hypot(dx, dy);
+                disc += d < 0.98f;
+                cog += d > 0.2f && d < (std::cos(8 * std::atan2(dy, dx)) > 0 ? 0.62f : 0.46f);
+            }
+            uint8_t* o = &img->px[(size_t(y) * N + size_t(x)) * 4];
+            const int grey = disc ? 44 + 200 * cog / disc : 44;
+            o[0] = o[1] = o[2] = uint8_t(grey);
+            o[3] = uint8_t(128 * disc / (S * S));  // 128 is opaque in the engine's pictures
+        }
+    return img;
+}
+
+void open_app_settings() {
+#ifdef __ANDROID__
+    JNIEnv* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
+    jobject activity = static_cast<jobject>(SDL_GetAndroidActivity());
+    if (!env || !activity) return;
+    jclass cls = env->GetObjectClass(activity);
+    if (jmethodID open = env->GetMethodID(cls, "openSettings", "()V")) env->CallVoidMethod(activity, open);
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    env->DeleteLocalRef(cls);
+    env->DeleteLocalRef(activity);
+#endif
+}
+std::atomic<bool> g_touch_ready{false};  // the pictures are loaded (by the machine's thread, once)
+
+void load_touch_buttons() {
+    for (TouchAction& a : g_touch_actions) a.image = a.mask ? g_skins.get("ps", a.picture) : g_skins.keycap(">>", "", false);
+    g_gear = gear_picture();
+    g_touch_ready = true;
+}
+
+class Touch {
+public:
+    static bool wanted() {
+#ifdef __ANDROID__
+        return true;
+#else
+        static const bool on = std::getenv("AMG_TOUCH") != nullptr;  // to try it with a touch screen on a computer
+        return on;
+#endif
+    }
+    void configure() {
+        clear();
+        for (int i = 0; i < TOUCH_PLACES; ++i) {
+            const std::string key = std::string("touch_") + (i < 4 ? "l" : "r") + std::to_string(i % 4 + 1);
+            std::string name = read_setting(key);
+            if (name.empty()) name = TOUCH_DEFAULTS[i];
+            places_[i] = nullptr;
+            for (const TouchAction& a : g_touch_actions)
+                if (name == a.name) places_[i] = &a;
+        }
+        const std::string size = read_setting("touch_size");
+        scale_ = size == "small" ? 0.75f : size == "large" ? 1.3f : 1.0f;
+        const int opacity = std::atoi(read_setting("touch_opacity").c_str());
+        alpha_ = opacity >= 10 && opacity <= 100 ? float(opacity) / 100.0f : 0.45f;
+    }
+    void resize(int w, int h) {
+        w_ = w;
+        h_ = h;
+    }
+    void event(const SDL_TouchFingerEvent& e) {
+        const float x = e.x * float(w_), y = e.y * float(h_);
+        if (e.type == SDL_EVENT_FINGER_DOWN) down(e.fingerID, x, y);
+        else if (e.type == SDL_EVENT_FINGER_MOTION) move(e.fingerID, x, y);
+        else up(e.fingerID, e.type == SDL_EVENT_FINGER_CANCELED);
+    }
+    // A button of the game by touch or Android's Back. A quick press can begin and end between two frames of the game: it is
+    // let go only once the machine has seen it.
+    void press(int mask) {
+        held |= mask;
+        holds_.push_back({mask, latest_tick + 3, SDL_GetTicks() + 200, false});
+    }
+    void release(int mask) {
+        for (Hold& h : holds_)
+            if (h.mask == mask) h.over = true;
+        update();
+    }
+    // Ends what has lasted long enough: the buttons let go, and the click of a tap.
+    void update() {
+        for (size_t i = 0; i < holds_.size();) {
+            const Hold h = holds_[i];
+            if (!h.over || (latest_tick < h.until && SDL_GetTicks() < h.limit)) {
+                ++i;
+                continue;
+            }
+            holds_.erase(holds_.begin() + std::ptrdiff_t(i));
+            bool again = false;
+            for (const Hold& other : holds_) again = again || other.mask == h.mask;
+            if (!again) held &= ~h.mask;
+        }
+        if (tapping_ && (latest_tick >= tap_until_ || SDL_GetTicks() > tap_limit_)) {
+            tapping_ = false;
+            mouse_down = 0;
+        }
+    }
+    void clear() {
+        for (const Hold& h : holds_) held &= ~h.mask;
+        holds_.clear();
+        pressed_.clear();
+        main_ = 0;
+        tapping_ = false;
+        mouse_down = 0;
+    }
+    void draw(GlRenderer& gpu) {
+        if (!g_touch_ready) return;
+        {
+            float cx, cy, size;
+            place(TOUCH_GEAR, cx, cy, size);
+            gpu.overlay(g_gear, cx, cy, size * 0.55f, size * 0.55f, alpha_, w_, h_);
+        }
+        for (int i = 0; i < TOUCH_PLACES; ++i) {
+            const TouchAction* a = places_[i];
+            if (!a || !a->image) continue;
+            float cx, cy, size;
+            place(i, cx, cy, size);
+            const bool lit = a->mask ? is_pressed(i) : turbo.load();
+            const float k = size * 0.72f / float(std::max(a->image->w, a->image->h));
+            gpu.overlay(a->image, cx, cy, float(a->image->w) * k, float(a->image->h) * k, lit ? 1.0f : alpha_, w_, h_);
+        }
+    }
+
+private:
+    enum Mode { Undecided, Drag, Wheel, Done };
+
+    void place(int i, float& cx, float& cy, float& size) const {
+        const Viewport view = fitted_viewport(w_, h_);
+        size = float(h_) / 5.5f * scale_;
+        const float bar = std::max(float(view.x), size);  // without bars the buttons stand over the picture's edge
+        const bool right = i >= 4 && i < TOUCH_PLACES;  // four places; the left has five, with the gear
+        cx = right ? float(w_) - bar / 2 : bar / 2;
+        cy = right ? float(h_) * (float(i - 4) + 0.5f) / 4.0f : float(h_) * (float(i == TOUCH_GEAR ? 4 : i) + 0.5f) / 5.0f;
+        size = std::min(size, float(h_) / (right ? 4.0f : 5.0f));
+    }
+    bool is_pressed(int i) const {
+        for (const auto& [finger, button] : pressed_)
+            if (button == i) return true;
+        return false;
+    }
+    void down(SDL_FingerID id, float x, float y) {
+        for (int i = 0; g_touch_ready && i < TOUCH_PLACES; ++i) {
+            if (!places_[i]) continue;
+            float cx, cy, size;
+            place(i, cx, cy, size);
+            if (std::abs(x - cx) > size / 2 || std::abs(y - cy) > size / 2) continue;
+            pressed_.emplace_back(id, i);
+            if (places_[i]->mask) {
+                press(places_[i]->mask);
+                mouse_mode = false;
+            } else {
+                turbo = !turbo;
+            }
+            return;
+        }
+        if (g_touch_ready) {
+            float cx, cy, size;
+            place(TOUCH_GEAR, cx, cy, size);
+            if (std::abs(x - cx) <= size / 2 && std::abs(y - cy) <= size / 2) {
+                open_app_settings();
+                return;
+            }
+        }
+        if (main_) {  // a second finger: cancel, once
+            if (mode_ == Undecided) mouse_right_click = true;
+            if (mode_ == Drag) mouse_down = 0;
+            mode_ = Done;
+            return;
+        }
+        if (!contains(fitted_viewport(w_, h_), int(x), int(y))) return;
+        main_ = id;
+        mode_ = Undecided;
+        x0_ = x;
+        y0_ = y;
+        mouse_x = int(x);
+        mouse_y = int(y);
+        mouse_cancelled = false;
+        mouse_mode = true;
+    }
+    void move(SDL_FingerID id, float x, float y) {
+        if (id != main_ || !main_) return;
+        if (mode_ == Undecided) {
+            const float dx = std::abs(x - x0_), dy = std::abs(y - y0_);
+            if (std::max(dx, dy) < float(h_) * 0.03f) return;
+            mode_ = dy > dx ? Wheel : Drag;
+            if (mode_ == Drag) {
+                tapping_ = false;
+                mouse_down = 1;
+            }
+        }
+        if (mode_ == Drag) {
+            mouse_x = int(x);
+            mouse_y = int(y);
+        } else if (mode_ == Wheel) {
+            const float notch = float(h_) * 0.08f;
+            while (y - y0_ >= notch) y0_ += notch, ++mouse_wheel;
+            while (y0_ - y >= notch) y0_ -= notch, --mouse_wheel;
+        }
+    }
+    void up(SDL_FingerID id, bool cancelled) {
+        for (auto it = pressed_.begin(); it != pressed_.end(); ++it)
+            if (it->first == id) {
+                const int i = it->second;
+                pressed_.erase(it);
+                if (places_[i] && places_[i]->mask && !is_pressed(i)) release(places_[i]->mask);
+                return;
+            }
+        if (id != main_ || !main_) return;
+        main_ = 0;
+        if (mode_ == Drag) {
+            mouse_down = 0;
+        } else if (mode_ == Undecided && !cancelled) {
+            mouse_down = 1;
+            tapping_ = true;
+            tap_until_ = latest_tick + 3;
+            tap_limit_ = SDL_GetTicks() + 200;
+        }
+    }
+
+    struct Hold {
+        int mask;
+        long long until;  // the tick it lasts to at least, and the time it is not held beyond (a stopped machine)
+        Uint64 limit;
+        bool over;        // let go by the player
+    };
+    std::vector<Hold> holds_;
+    const TouchAction* places_[TOUCH_PLACES] = {};
+    float scale_ = 1.0f, alpha_ = 0.45f;
+    int w_ = 1, h_ = 1;
+    SDL_FingerID main_ = 0;
+    Mode mode_ = Undecided;
+    float x0_ = 0, y0_ = 0;
+    bool tapping_ = false;
+    long long tap_until_ = 0;
+    Uint64 tap_limit_ = 0;
+    std::vector<std::pair<SDL_FingerID, int>> pressed_;
+};
+
 ImagePtr pick_glyph(int slot, double centre_x) {
     using input::Family;
     const Family family = input::family();
@@ -757,6 +1038,7 @@ void machine_thread(std::string root) {
         if (vm.profile_prims) std::freopen("build/slowprim.log", "w", stderr);  // tools/tour.py reads it
         install_graphics(vm);
         if (g_skins.load(beside_program("AMG_SKINS", {"/skins", "/../../port/skins"}, true)) > 0) vm.graphics->glyph_picker = pick_glyph;
+        if (Touch::wanted()) load_touch_buttons();
         if (!std::getenv("AMG_NO_WARM")) vm.graphics->warm({"bg/139_11", "bg/139_20", "bg/130_10"});
         AudioEngine audio(root);
         audio.set_async_tracks(true);
@@ -861,8 +1143,8 @@ void machine_thread(std::string root) {
         bool waited = false;  // the splash or F8 held this frame on purpose: its interval is not a slow frame
         vm.on_tick = [&](VM& v) {
             auto seg0 = clock::now();
-            if (g_paused) {
-                while (g_paused && !quit) std::this_thread::sleep_for(std::chrono::milliseconds(16));
+            if (g_paused || g_background) {
+                while ((g_paused || g_background) && !quit) std::this_thread::sleep_for(std::chrono::milliseconds(16));
                 next = clock::now();
                 waited = true;
             }
@@ -1018,9 +1300,13 @@ void machine_thread(std::string root) {
             }
             next += turbo ? period / g_ff_speed.load() : period;
             const auto now = clock::now();
+#ifdef __ANDROID__
+            if (now < next) std::this_thread::sleep_until(next);  // no busy wait: it would cost battery
+#else
             if (next - now > std::chrono::milliseconds(2)) std::this_thread::sleep_until(next - std::chrono::milliseconds(2));
             while (clock::now() < next) {
             }
+#endif
             if (now - next > period * 5) next = clock::now();
         };
         const std::string error = vm.run();
@@ -1066,16 +1352,54 @@ void apply_settings(GlRenderer& gpu, SDL_Window* w) {
     g_aspect = a == "fill" ? 1 : a == "stretch" ? 2 : a == "whole" ? 3 : a == "blur" ? 4 : 0;
     gpu.set_aspect(g_aspect);
     gpu.set_render_scale(r.size() == 1 && r[0] >= '1' && r[0] <= '4' ? r[0] - '0' : 0);
+#ifdef __ANDROID__
+    const bool full = true;
+#else
     const bool full = read_setting("window") == "fullscreen";
+#endif
     if (full != ((SDL_GetWindowFlags(w) & SDL_WINDOW_FULLSCREEN) != 0)) SDL_SetWindowFullscreen(w, full);
 }
+
+#ifdef __ANDROID__
+// The app's folders (AmagamiActivity unpacked the program's files), its log and, for development, `env.txt` in the data
+// folder: one AMG_NAME=VALUE a line.
+void android_start() {
+    const char* inside = SDL_GetAndroidInternalStoragePath();
+    const char* outside = SDL_GetAndroidExternalStoragePath();
+    const std::string data = outside ? outside : inside ? inside : "";
+    paths::set_folders(std::string(inside ? inside : "") + "/program", data);
+    std::freopen((data + "/log.txt").c_str(), "w", stderr);
+    std::setvbuf(stderr, nullptr, _IOLBF, 4096);
+    std::ifstream env(data + "/env.txt");
+    for (std::string line; std::getline(env, line);) {
+        if (!line.empty() && line.back() == 13) line.pop_back();
+        const size_t eq = line.find('=');
+        if (line.rfind("AMG_", 0) == 0 && eq != std::string::npos) set_env(line.substr(0, eq).c_str(), line.substr(eq + 1).c_str());
+    }
+}
+
+// Called at once, on the thread the event comes from: afterwards SDL may stop the event loop until the app is back.
+bool SDLCALL on_life_cycle(void*, SDL_Event* e) {
+    if (e->type == SDL_EVENT_WILL_ENTER_BACKGROUND) g_background = true;
+    if (e->type == SDL_EVENT_DID_ENTER_FOREGROUND) {
+        settings_changed = true;  // the launcher's settings screen may have been used meanwhile
+        g_background = false;
+    }
+    return true;
+}
+#endif
 
 }  // namespace
 
 int main(int argc, char** argv) {
+#ifdef __ANDROID__
+    android_start();
+#endif
     paths::use_user_folder();
+#ifndef __ANDROID__  // the system writes its own crash report there, and a message box from a signal would hang
     for (int sig : {SIGSEGV, SIGILL, SIGFPE, SIGABRT}) std::signal(sig, on_fatal_signal);
     std::set_terminate([] { on_fatal_signal(0); });
+#endif
     if (std::getenv("AMG_TEST_CRASH"))  // for testing the report: stops the program on purpose after three seconds
         std::thread([] {
             std::this_thread::sleep_for(std::chrono::seconds(3));
@@ -1090,7 +1414,9 @@ int main(int argc, char** argv) {
     } else {
         dialog::set(sdl_dialogs.get());
     }
+#ifndef __ANDROID__
     updater::cleanup();
+#endif
     std::vector<std::string> args(argv + 1, argv + argc);
     auto value_after = [&](const std::string& flag) {
         for (size_t i = 0; i + 1 < args.size(); ++i)
@@ -1115,6 +1441,16 @@ int main(int argc, char** argv) {
         console = dialog::make_console(launcher::cli_forced_answer(args));
         if (!std::getenv("AMG_LAUNCHER_UI")) dialog::set(console.get());
     }
+    std::string root;
+#ifdef __ANDROID__
+    // The setup screen (SetupActivity.java) is the launcher: it has imported the game before this runs.
+    root = paths::game_dir();
+    if (const std::string problem = folder_problem(root); !problem.empty()) {
+        SDL_Init(SDL_INIT_VIDEO);
+        tell(problem);
+        return 1;
+    }
+#else
     if (value_after("--root").empty() && value_after("--save-dir").empty()) {
         const std::string blocked = launcher::unwritable_data_folder();
         if (!blocked.empty()) {
@@ -1126,7 +1462,6 @@ int main(int argc, char** argv) {
     }
     const bool only_help = by_command && (args[0] == "help" || args[0] == "--help" || args[0] == "-h");
     if (!only_help) launcher::offer_legacy_migration([](const std::string& key, const std::string& value) { write_setting(key, value); });
-    std::string root;
     if (by_command) {  // D-051: the command line is the first front end
         const launcher::ProjectSpec cli_spec = make_spec();
         const launcher::CliResult result = launcher::run_cli(cli_spec, args);
@@ -1153,12 +1488,20 @@ int main(int argc, char** argv) {
             root = launcher::run_sdl(services, remembered);
         }
     }
+#endif
     if (root.empty()) return 0;
     g_save_dir = value_after("--save-dir");
     std::string lang = !value_after("--lang").empty() ? value_after("--lang") : read_setting("lang");
     if (!lang.empty()) set_env("AMG_LANG", lang.c_str());
     if (has("--skip-prologue")) set_env("AMG_SKIP_PROLOGUE", "1");
+#ifdef __ANDROID__
+    SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+    SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
+    SDL_AddEventWatch(on_life_cycle, nullptr);
+#else
     if (value_after("--root").empty()) shortcut::refresh_next_to_program("Amagami", root);
+#endif
+    if (Touch::wanted()) SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");  // class Touch reads the fingers itself
 
     GlRenderer::before_context();
     SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0");  // the launcher's window closing is not the end
@@ -1169,8 +1512,13 @@ int main(int argc, char** argv) {
     }
     read_screen_settings();
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+#ifdef __ANDROID__
+    const bool gles = true;
+#else
+    const bool gles = std::getenv("AMG_GL_ES") != nullptr;
+#endif
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, gles ? 0 : 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, gles ? SDL_GL_CONTEXT_PROFILE_ES : SDL_GL_CONTEXT_PROFILE_CORE);
     int ww = std::atoi(read_setting("ww").c_str()), wh = std::atoi(read_setting("wh").c_str());
     if (ww < 320 || wh < 180) {
         ww = SCREEN_W * 2;
@@ -1182,7 +1530,7 @@ int main(int argc, char** argv) {
         }
     }
     SDL_Window* window = SDL_CreateWindow("Amagami", ww, wh, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__ANDROID__)
     // The X server went away (the session ended): Xlib's default calls exit(), whose static destructors then run under
     // the game's thread (a double free, and a crash report for nothing). Leave at once instead. libX11 is SDL's, loaded
     // already when the video driver is X11; under Wayland it is not there and nothing is done.
@@ -1231,6 +1579,7 @@ int main(int argc, char** argv) {
     std::shared_ptr<const Scene> shown;
     bool redraw = true;
     double shown_fps = 0.0;
+    Touch touch;
     while (!quit) {
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
@@ -1243,7 +1592,20 @@ int main(int argc, char** argv) {
                 case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
                     if (confirm_quit(window)) quit = true;
                     break;
+                case SDL_EVENT_FINGER_DOWN:
+                case SDL_EVENT_FINGER_MOTION:
+                case SDL_EVENT_FINGER_UP:
+                case SDL_EVENT_FINGER_CANCELED:
+                    if (Touch::wanted()) {
+                        touch.event(ev.tfinger);
+                        redraw = true;
+                    }
+                    break;
                 case SDL_EVENT_KEY_DOWN: {
+                    if (ev.key.key == SDLK_AC_BACK) {  // Android's Back: the game's cancel
+                        if (!ev.key.repeat) touch.press(64);
+                        break;
+                    }
                     const int vk = virtual_key(ev.key.key);
                     if (vk == 0x1B) {
                         if (!ev.key.repeat && confirm_quit(window)) quit = true;
@@ -1292,6 +1654,10 @@ int main(int argc, char** argv) {
                     break;
                 }
                 case SDL_EVENT_KEY_UP: {
+                    if (ev.key.key == SDLK_AC_BACK) {
+                        touch.release(64);
+                        break;
+                    }
                     const int vk = virtual_key(ev.key.key);
                     if (vk == 0x09 && !g_ff_toggle) turbo = false;
                     held &= ~input::key_to_mask(vk);
@@ -1325,6 +1691,7 @@ int main(int argc, char** argv) {
                     show_cursor(true);
                     break;
                 case SDL_EVENT_WINDOW_FOCUS_LOST:
+                    touch.clear();
                     held = 0;
                     mouse_down = 0;
                     mouse_right_click = false;
@@ -1357,8 +1724,11 @@ int main(int argc, char** argv) {
         SDL_GetWindowSizeInPixels(window, &pw, &ph);
         g_client_w = pw;
         g_client_h = ph;
+        touch.resize(pw, ph);
+        touch.update();
         if (settings_changed.exchange(false)) {
             apply_settings(*gpu, window);
+            if (Touch::wanted()) touch.configure();
             redraw = true;
         }
         if (hide_cursor_request.exchange(false)) show_cursor(false);
@@ -1422,6 +1792,7 @@ int main(int argc, char** argv) {
         textwin::pump();
         if (!redraw || (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED)) continue;
         gpu->present(pw, ph);
+        if (Touch::wanted()) touch.draw(*gpu);
         {  // AMG_WINDOW_SHOT=TICK:FILE: the window as presented, with the filter and screen shape (test aid)
             static const char* spec = std::getenv("AMG_WINDOW_SHOT");
             static bool done = false;

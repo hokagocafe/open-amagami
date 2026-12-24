@@ -8,7 +8,7 @@ its own licence, shown here or in its folder.
 | LibAtrac9 by Alex Barney | decoding the game's music (ATRAC9) | MIT | `port/src/third_party/libatrac9/` |
 | clHCA from vgmstream | decoding the game's voices (CRI HCA) | ISC-style, see `COPYING` | `port/src/third_party/clhca/` |
 | HE-VAG prediction filters from vgmstream (`psv_decoder.c`) | decoding the game's sound effects | ISC-style, the same licence as clHCA (`port/src/third_party/clhca/COPYING`) | `port/src/hevag_coefs.inc` |
-| SDL3 (Simple DirectMedia Layer) | the window, OpenGL, keyboard, mouse, gamepads, sound and the launcher's window | zlib | `port/src/third_party/sdl3/` (the library is downloaded when building; the program's packages carry `SDL3.dll` or `libSDL3.so.0`) |
+| SDL3 (Simple DirectMedia Layer) | the window, OpenGL, keyboard, mouse, gamepads, sound and the launcher's window | zlib | `port/src/third_party/sdl3/` (the library is downloaded when building; the program's packages carry `SDL3.dll`, `libSDL3.so.0` or, on Android, `libSDL3.so` and SDL's Java classes) |
 | Dear ImGui by Omar Cornut | the launcher's window and the text window | MIT | `port/src/third_party/imgui/` (`LICENSE.txt`) |
 | MinGW-w64 runtime (winpthreads and others), linked into the Windows program | threads and the C runtime's startup in `amagami.exe` | MIT-style and others, listed in the file | `licenses/MinGW-w64-runtime.txt` |
 | stb_image and stb_truetype by Sean Barrett | reading our PNG pictures, drawing the keyboard keys' labels | public domain or MIT | `port/src/third_party/stb/` |

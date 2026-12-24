@@ -14,6 +14,11 @@ elseif(MINGW)
   add_link_options(-static -static-libgcc -static-libstdc++)  # the same with MinGW: no libstdc++ or winpthread DLL beside it
 endif()
 
+if(ANDROID)
+  add_compile_options(-fsigned-char)  # plain char is unsigned on ARM; the code was written where it is signed
+  add_link_options(-Wl,-z,max-page-size=16384)
+endif()
+
 find_package(Threads REQUIRED)
 
 # Vendored third-party decoder (third_party/clhca/README.md): built as it is, without the project's warnings.
@@ -32,12 +37,21 @@ set(AMG_FRONT_SOURCES src/sdl_main.cpp src/gl_renderer.cpp src/input.cpp src/dia
     src/shortcut.cpp src/update_check.cpp src/net.cpp src/textwin/text_window.cpp src/third_party/imgui/imgui.cpp src/third_party/imgui/imgui_draw.cpp src/third_party/imgui/imgui_tables.cpp
     src/third_party/imgui/imgui_widgets.cpp src/third_party/imgui/backends/imgui_impl_sdl3.cpp src/third_party/imgui/backends/imgui_impl_sdlrenderer3.cpp)
 
-add_executable(amagami_vm_cli src/main.cpp)
+add_executable(amagami_vm_cli src/main.cpp src/route.cpp)
 target_link_libraries(amagami_vm_cli PRIVATE amagami_vm)
 set_target_properties(amagami_vm_cli PROPERTIES OUTPUT_NAME amagami_vm)
+# The port's side of the differential test against the eboot (tools/formula_diff.py); built only when asked for.
+# The public tree does not have it.
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tests/formula_probe.cpp)
+  add_executable(formula_probe EXCLUDE_FROM_ALL tests/formula_probe.cpp)
+  target_link_libraries(formula_probe PRIVATE amagami_vm)
+  if(NOT MSVC)
+    target_compile_options(formula_probe PRIVATE -ffp-contract=off)  # as amagami_vm's gfx.cpp
+  endif()
+endif()
 # The OpenGL renderer (D-059) and its headless check against the CPU renderer (AMG_GL_COMPARE=1, gl_compare.hpp), where a
 # system SDL3 is found (Linux).
-if(NOT WIN32)
+if(NOT WIN32 AND NOT ANDROID)
   find_package(SDL3 CONFIG QUIET)
   if(SDL3_FOUND)
     target_sources(amagami_vm_cli PRIVATE src/gl_renderer.cpp src/gl_compare.cpp)
@@ -49,6 +63,17 @@ if(NOT WIN32)
     target_link_libraries(amagami PRIVATE amagami_vm SDL3::SDL3)
     # The release zip carries libSDL3.so.0 beside the program (tools/package_release.py --os linux); the system's is the fallback.
     set_target_properties(amagami PROPERTIES BUILD_RPATH "\$ORIGIN")
+  endif()
+endif()
+if(ANDROID)
+  # The app's native half: SDL's activity loads libmain.so and calls its main (tools/android.sh packs it). AMG_SDL_AAR is
+  # SDL's official Android package, unpacked.
+  set(AMG_SDL_AAR "" CACHE PATH "SDL3's .aar, unpacked")
+  if(AMG_SDL_AAR)
+    add_library(amagami SHARED ${AMG_FRONT_SOURCES})
+    set_target_properties(amagami PROPERTIES OUTPUT_NAME main)
+    target_include_directories(amagami PRIVATE "${AMG_SDL_AAR}/prefab/modules/SDL3-Headers/include")
+    target_link_libraries(amagami PRIVATE amagami_vm "${AMG_SDL_AAR}/prefab/modules/SDL3-shared/libs/android.${ANDROID_ABI}/libSDL3.so")
   endif()
 endif()
 if(WIN32)

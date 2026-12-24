@@ -153,6 +153,9 @@ struct UiPlace {
     }
 };
 
+// The three script classes that show an extra picture (body/x...); each places it its own way (ActorObject::placement).
+enum class ExtraPlace { Extra, Gallery, Struct };
+
 struct ScreenObject {
     int64_t uid = 0;
     int64_t layer = 0;
@@ -257,7 +260,7 @@ struct Graphics {
     int64_t new_char(int font, int64_t code, int64_t palette, int64_t layer, double x, double y, double sx, double sy);
     int64_t new_snow(int64_t count, int64_t layer, const int64_t dist[4], double size);
     int64_t new_actor(int64_t character, int64_t cloth, int64_t pose, int64_t layer, double ox, double oy);
-    int64_t new_extra(int64_t size, int64_t picture, int64_t variant, int64_t layer);
+    int64_t new_extra(int64_t size, int64_t picture, int64_t variant, int64_t layer, ExtraPlace place = ExtraPlace::Extra);
     int64_t clone(int64_t uid);
     ScreenObject* get(int64_t uid);
 

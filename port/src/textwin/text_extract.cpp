@@ -9,6 +9,8 @@
 #ifdef _WIN32
 #define NOMINMAX
 #include <windows.h>
+#elif defined(__ANDROID__)
+#include "../cp932.hpp"
 #else
 #include <iconv.h>
 #endif
@@ -32,6 +34,8 @@ unsigned sjis_to_cp(int code) {
     bytes[n++] = char(code & 0xFF);
     wchar_t w[2] = {0, 0};
     if (MultiByteToWideChar(932, MB_ERR_INVALID_CHARS, bytes, n, w, 2) == 1) return w[0];
+#elif defined(__ANDROID__)
+    return code < 0x80 ? unsigned(code) : cp932::to_unicode(unsigned(code));
 #else
     static iconv_t cd = iconv_open("UTF-32LE", "CP932");  // glibc's table: the same mapping as Windows code page 932
     if (cd == iconv_t(-1)) return 0;

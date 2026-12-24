@@ -15,6 +15,8 @@ namespace amg::paths {
 
 // The playable program calls this first: off Windows its data goes to the user's data folder (paths.cpp).
 void use_user_folder();
+// Android: `program` holds the unpacked files of the package, `data` everything the program writes (no portable-data folder).
+void set_folders(const std::string& program, const std::string& data);
 std::string exe_dir();   // the folder of the running program ("" if unknown)
 std::string config_file();  // config.ini
 std::string save_dir();

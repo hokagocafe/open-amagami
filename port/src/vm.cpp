@@ -25,11 +25,59 @@
 // process can be forked between scenes (an OS thread does not survive a fork).
 #define AMG_FIBERS 1
 #define CALLBACK
-#include <ucontext.h>
 #include <cstdlib>
+#if defined(__ANDROID__) && !defined(__aarch64__)
+#error "The Android build is arm64-v8a only (docs/technical/android-design.md)"
+#endif
+#ifdef __ANDROID__
+// Android's C library has no makecontext / swapcontext: the switch is written here. It keeps what the AArch64 calling
+// convention says a function must preserve (x19 to x30, d8 to d15, sp); everything else the compiler has already saved.
+extern "C" void amg_switch_stack(void** save_sp, void* load_sp);
+__asm__(R"(
+    .text
+    .p2align 2
+    .global amg_switch_stack
+    .hidden amg_switch_stack
+    .type amg_switch_stack, %function
+amg_switch_stack:
+    sub sp, sp, #160
+    stp x19, x20, [sp, #0]
+    stp x21, x22, [sp, #16]
+    stp x23, x24, [sp, #32]
+    stp x25, x26, [sp, #48]
+    stp x27, x28, [sp, #64]
+    stp x29, x30, [sp, #80]
+    stp d8, d9, [sp, #96]
+    stp d10, d11, [sp, #112]
+    stp d12, d13, [sp, #128]
+    stp d14, d15, [sp, #144]
+    mov x9, sp
+    str x9, [x0]
+    mov sp, x1
+    ldp x19, x20, [sp, #0]
+    ldp x21, x22, [sp, #16]
+    ldp x23, x24, [sp, #32]
+    ldp x25, x26, [sp, #48]
+    ldp x27, x28, [sp, #64]
+    ldp x29, x30, [sp, #80]
+    ldp d8, d9, [sp, #96]
+    ldp d10, d11, [sp, #112]
+    ldp d12, d13, [sp, #128]
+    ldp d14, d15, [sp, #144]
+    add sp, sp, #160
+    ret
+    .size amg_switch_stack, .-amg_switch_stack
+)");
+#else
+#include <ucontext.h>
+#endif
 namespace {
 struct Coroutine {
+#ifdef __ANDROID__
+    void* sp = nullptr;
+#else
     ucontext_t ctx;
+#endif
     void* stack = nullptr;
     void (*entry)(void*) = nullptr;
     void* arg = nullptr;
@@ -55,17 +103,30 @@ void* CreateFiber(size_t size, void (*entry)(void*), void* arg) {
     c->entry = entry;
     c->arg = arg;
     c->stack = std::malloc(size);
+#ifdef __ANDROID__
+    // A first frame for amg_switch_stack to load: every register 0 but the return address, which is the start function.
+    auto top = (reinterpret_cast<uintptr_t>(c->stack) + size) & ~uintptr_t(15);
+    auto* frame = reinterpret_cast<uint64_t*>(top - 160);
+    for (int i = 0; i < 20; ++i) frame[i] = 0;
+    frame[11] = reinterpret_cast<uint64_t>(&coroutine_start);  // x30
+    c->sp = frame;
+#else
     getcontext(&c->ctx);
     c->ctx.uc_stack.ss_sp = c->stack;
     c->ctx.uc_stack.ss_size = size;
     c->ctx.uc_link = nullptr;
     makecontext(&c->ctx, coroutine_start, 0);
+#endif
     return c;
 }
 void SwitchToFiber(void* to) {
     Coroutine* from = running_coroutine;
     running_coroutine = static_cast<Coroutine*>(to);
+#ifdef __ANDROID__
+    amg_switch_stack(&from->sp, running_coroutine->sp);
+#else
     swapcontext(&from->ctx, &running_coroutine->ctx);
+#endif
 }
 void DeleteFiber(void* f) {
     auto* c = static_cast<Coroutine*>(f);
@@ -596,7 +657,7 @@ int VM::buttons_held(bool ps2_layout) const {
     int mask = 0;
     for (auto& p : presses)
         if (std::get<0>(p) <= tick && tick <= std::get<1>(p)) mask |= std::get<2>(p);
-    return layout(mask | pointer_mask | auto_press.mask_at(tick) | monkey.mask_at(tick));
+    return layout(mask | pointer_mask | route_mask | auto_press.mask_at(tick) | monkey.mask_at(tick));
 }
 
 int VM::buttons_pressed(bool ps2_layout) const {
@@ -605,7 +666,7 @@ int VM::buttons_pressed(bool ps2_layout) const {
     int mask = 0;
     for (auto& p : presses)
         if (std::get<0>(p) == tick) mask |= std::get<2>(p);
-    return layout(mask | (pointer_mask & ~pointer_prev) | (auto_press.mask_at(tick) & ~auto_press.mask_at(tick - 1)) |
+    return layout(mask | (pointer_mask & ~pointer_prev) | (route_mask & ~route_prev) | (auto_press.mask_at(tick) & ~auto_press.mask_at(tick - 1)) |
                   (monkey.mask_at(tick) & ~monkey.mask_at(tick - 1)));
 }
 

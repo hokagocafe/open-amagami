@@ -36,8 +36,9 @@ GlRenderer* renderer() {
         return nullptr;
     }
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+    const bool es = std::getenv("AMG_GL_ES") != nullptr;  // the context Android has, checked here (android-design.md)
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, es ? 0 : 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, es ? SDL_GL_CONTEXT_PROFILE_ES : SDL_GL_CONTEXT_PROFILE_CORE);
     c.window = SDL_CreateWindow("amagami_vm", 64, 64, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
     if (!c.window || !(c.gl = SDL_GL_CreateContext(c.window))) {
         std::fprintf(stderr, "GLCMP no context: %s\n", SDL_GetError());
