@@ -17,8 +17,8 @@ import java.util.Arrays;
 public class SettingsActivity extends Activity {
     /** The places of the touch buttons, their defaults and what can stand in one, as in sdl_main.cpp. */
     private static final String[] PLACES = {"touch_l1", "touch_l2", "touch_l3", "touch_l4", "touch_r1", "touch_r2", "touch_r3", "touch_r4"};
-    private static final String[] DEFAULTS = {"ff", "start", "l", "r", "triangle", "square", "confirm", "cancel"};
-    private static final String[] ACTIONS = {"none", "ff", "confirm", "cancel", "triangle", "square", "l", "r", "l2", "r2", "start", "select", "up", "down", "left", "right"};
+    private static final String[] DEFAULTS = {"ff", "l", "dpad", "none", "triangle", "square", "confirm", "cancel"};
+    private static final String[] ACTIONS = {"none", "ff", "confirm", "cancel", "triangle", "square", "l", "r", "l2", "r2", "start", "select", "dpad"};
     static final String FROM_GAME = "from_game";
 
     private Config config;
@@ -34,8 +34,7 @@ public class SettingsActivity extends Activity {
             case "r": return "r1";
             case "cancel": return "cross";
             case "confirm": return "circle";
-            case "l2": case "r2": case "triangle": case "square": return action;
-            case "up": case "down": case "left": case "right": return "dpad_" + action;
+            case "l2": case "r2": case "triangle": case "square": case "dpad": return action;
             default: return null;
         }
     }
@@ -63,22 +62,13 @@ public class SettingsActivity extends Activity {
             column.addView(Ui.button(this, R.string.back_to_game, true, v -> finish()), Ui.wide(this, 16));
 
         section(R.string.touch_buttons);
-        TextView help = Ui.text(this, getString(R.string.touch_help), 14, R.color.text_soft);
-        help.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), 0);
+        row(R.string.touch_show, "touch_buttons", new String[] {"on", "off"}, getResources().getStringArray(R.array.shown_hidden), 0);
+        final boolean hidden = config.get("touch_buttons").equals("off");
+        TextView help = Ui.text(this, getString(hidden ? R.string.touch_hidden_help : R.string.touch_help), 14, R.color.text_soft);
+        help.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), hidden ? Ui.dp(this, 14) : 0);
         card.addView(help);
-        preview = new TouchPreview(this, this::pickAction);
-        LinearLayout.LayoutParams p = Ui.wide(this, 12);
-        p.setMargins(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 8));
-        card.addView(preview, p);
-        row(R.string.touch_size, "touch_size", new String[] {"small", "normal", "large"}, getResources().getStringArray(R.array.sizes), 1);
-        row(R.string.touch_opacity, "touch_opacity", new String[] {"25", "45", "70", "100"}, new String[] {"25 %", "45 %", "70 %", "100 %"}, 1);
-        TextView reset = line(getString(R.string.touch_reset), "");
-        reset.setOnClickListener(v -> {
-            for (String key : PLACES) config.set(key, "");
-            config.set("touch_size", "");
-            config.set("touch_opacity", "");
-            build();
-        });
+        preview = null;
+        if (!hidden) touchRows();
 
         section(R.string.picture);
         row(R.string.aspect, "aspect", new String[] {"fit", "blur", "fill", "stretch"}, getResources().getStringArray(R.array.aspects), 0);
@@ -92,6 +82,23 @@ public class SettingsActivity extends Activity {
         row(R.string.splash, "splash", new String[] {"off", "on"}, getResources().getStringArray(R.array.off_on), 1);
 
         showTouch();
+    }
+
+    /** What only matters while the touch buttons are shown: which ones, their size and opacity. */
+    private void touchRows() {
+        preview = new TouchPreview(this, this::pickAction);
+        LinearLayout.LayoutParams p = Ui.wide(this, 12);
+        p.setMargins(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 8));
+        card.addView(preview, p);
+        row(R.string.touch_size, "touch_size", new String[] {"small", "normal", "large"}, getResources().getStringArray(R.array.sizes), 1);
+        row(R.string.touch_opacity, "touch_opacity", new String[] {"25", "45", "70", "100"}, new String[] {"25 %", "45 %", "70 %", "100 %"}, 1);
+        TextView reset = line(getString(R.string.touch_reset), "");
+        reset.setOnClickListener(v -> {
+            for (String key : PLACES) config.set(key, "");
+            config.set("touch_size", "");
+            config.set("touch_opacity", "");
+            build();
+        });
     }
 
     private void section(int title) {
@@ -136,7 +143,8 @@ public class SettingsActivity extends Activity {
                     now[0] = i;
                     config.set(key, values[i]);
                     shown.setText(names[i]);
-                    showTouch();
+                    if (key.equals("touch_buttons")) build();  // its other rows come and go with it
+                    else showTouch();
                     d.dismiss();
                 }).setNegativeButton(android.R.string.cancel, null).show());
     }
@@ -147,8 +155,17 @@ public class SettingsActivity extends Activity {
     }
 
     private void showTouch() {
+        if (preview == null) return;
         final String[] chosen = new String[8];
         for (int i = 0; i < 8; ++i) chosen[i] = action(i);
+        for (int side = 0; side < 8; side += 4)  // the cross takes two places: null is the one it covers (sdl_main.cpp, configure)
+            for (int row = 0; row < 4; ++row) {
+                if (!chosen[side + row].equals("dpad")) continue;
+                chosen[side + row] = "none";
+                row = Math.min(row, 2);
+                chosen[side + row] = "dpad";
+                chosen[side + ++row] = null;
+            }
         final String size = config.get("touch_size"), opacity = config.get("touch_opacity");
         preview.show(chosen, size.equals("small") ? 0.75f : size.equals("large") ? 1.3f : 1f, opacity.isEmpty() ? 0.45f : Integer.parseInt(opacity) / 100f);
     }
@@ -156,7 +173,8 @@ public class SettingsActivity extends Activity {
     private void pickAction(int place) {
         new AlertDialog.Builder(this).setTitle(R.string.touch_pick)
                 .setSingleChoiceItems(getResources().getStringArray(R.array.actions), Arrays.asList(ACTIONS).indexOf(action(place)), (d, i) -> {
-                    config.set(PLACES[place], ACTIONS[i]);
+                    if (ACTIONS[i].equals("dpad") && place % 4 == 3) config.set(PLACES[place - 1], "dpad");  // it needs the one below
+                    else config.set(PLACES[place], ACTIONS[i]);
                     showTouch();
                     d.dismiss();
                 }).setNegativeButton(android.R.string.cancel, null).show();

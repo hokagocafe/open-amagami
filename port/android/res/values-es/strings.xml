@@ -3,6 +3,8 @@
     <string name="app_name">Open Amagami</string>
     <string name="welcome">Esta app necesita tu propia copia del juego: la versión de PS Vita de Amagami ebKore+ (PCSG00291), ya descifrada. Pon su carpeta en el teléfono (por ejemplo, dentro de Download: Android no deja elegir Download en sí) y elígela. La app hace su propia copia (unos 3 GB); después puedes borrar la tuya.</string>
     <string name="ready">El juego está listo. Las partidas se guardan en la app: expórtalas antes de desinstalarla.</string>
+    <string name="moving">La versión anterior (v0.4.2) sigue en este teléfono, con tus partidas dentro. Esta es una app aparte. Para traerlas:\n\n1. En la versión anterior, pulsa Exportar partidas.\n2. Aquí, pulsa Importar partidas y elige ese archivo.\n3. Aquí, elige otra vez la carpeta del juego. Inicia el juego y comprueba que tus partidas están en la lista de carga.\n4. Solo entonces desinstala la versión anterior: eso borra las partidas que tiene.</string>
+    <string name="open_earlier">Abrir la versión anterior</string>
     <string name="play">Iniciar juego</string>
     <string name="choose">Elegir la carpeta del juego</string>
     <string name="choose_again">Importar el juego de nuevo</string>
@@ -22,6 +24,8 @@
     <string name="data">Partidas y archivos del juego</string>
     <string name="touch_buttons">Botones táctiles</string>
     <string name="touch_help">Toca un lugar de los costados para elegir su botón. En el juego, el engranaje abre esta pantalla.</string>
+    <string name="touch_show">Botones en la pantalla</string>
+    <string name="touch_hidden_help">Ocultos, para jugar con un mando o un teclado. Tocar la imagen sigue funcionando, y cualquier toque muestra por un momento el engranaje, que abre esta pantalla.</string>
     <string name="touch_pick">Botón para este lugar</string>
     <string name="touch_size">Tamaño</string>
     <string name="touch_opacity">Opacidad</string>
@@ -35,6 +39,10 @@
     <string name="game">Juego</string>
     <string name="ffspeed">Velocidad del avance rápido</string>
     <string name="splash">Pantalla de inicio</string>
+    <string-array name="shown_hidden">
+        <item>Visibles</item>
+        <item>Ocultos</item>
+    </string-array>
     <string-array name="sizes">
         <item>Pequeño</item>
         <item>Normal</item>
@@ -83,10 +91,7 @@
         <item>R2</item>
         <item>Start</item>
         <item>Select (ayuda)</item>
-        <item>Cruceta arriba</item>
-        <item>Cruceta abajo</item>
-        <item>Cruceta izquierda</item>
-        <item>Cruceta derecha</item>
+        <item>Cruceta (ocupa dos lugares)</item>
     </string-array>
     <string name="pin">Ícono del juego en el inicio</string>
     <string name="back_to_game">Volver al juego</string>

@@ -611,6 +611,7 @@ Skins g_skins;
 // --- Touch (docs/technical/android-design.md) -------------------------------------------------------
 // The game is driven as with the mouse: a tap is a click, a second finger the right click, a vertical drag the wheel, a
 // horizontal one a drag. The console's other buttons stand in the bars beside the picture.
+constexpr int TOUCH_DPAD = 4096 | 8192 | 16384 | 32768;  // up, right, down, left: one cross, where the finger is says which
 struct TouchAction {
     const char* name;     // in config.ini: touch_l1 to touch_l4 and touch_r1 to touch_r4, the places from the top ("none": empty)
     int mask;             // the game's button; 0: fast forward, on and off
@@ -622,12 +623,12 @@ TouchAction g_touch_actions[] = {
     {"l", 4, "l1", nullptr},         {"r", 8, "r1", nullptr},             {"l2", 1, "l2", nullptr},
     {"r2", 2, "r2", nullptr},        {"triangle", 16, "triangle", nullptr}, {"square", 128, "square", nullptr},
     {"cancel", 64, "cross", nullptr}, {"confirm", 32, "circle", nullptr},
-    {"up", 4096, "dpad_up", nullptr}, {"down", 16384, "dpad_down", nullptr},
-    {"left", 32768, "dpad_left", nullptr}, {"right", 8192, "dpad_right", nullptr},
+    {"dpad", TOUCH_DPAD, "dpad", nullptr},  // takes its place and the one below
 };
+ImagePtr g_dpad_lit[4];  // pressed up, right, down, left
 constexpr int TOUCH_PLACES = 8;  // the left bar's four, then the right one's (SettingsActivity.java has the same defaults)
-const char* const TOUCH_DEFAULTS[TOUCH_PLACES] = {"ff", "start", "l", "r", "triangle", "square", "confirm", "cancel"};
-constexpr int TOUCH_GEAR = TOUCH_PLACES;  // under the left bar's four: opens the app's settings; always there
+const char* const TOUCH_DEFAULTS[TOUCH_PLACES] = {"ff", "l", "dpad", "none", "triangle", "square", "confirm", "cancel"};
+constexpr int TOUCH_GEAR = TOUCH_PLACES;  // under the left bar's four: opens the app's settings
 ImagePtr g_gear;
 
 // A cog on a dark disc, drawn here (4 x 4 samples a pixel).
@@ -669,6 +670,8 @@ std::atomic<bool> g_touch_ready{false};  // the pictures are loaded (by the mach
 
 void load_touch_buttons() {
     for (TouchAction& a : g_touch_actions) a.image = a.mask ? g_skins.get("ps", a.picture) : g_skins.keycap(">>", "", false);
+    const char* const lit[] = {"dpad_up", "dpad_right", "dpad_down", "dpad_left"};
+    for (int i = 0; i < 4; ++i) g_dpad_lit[i] = g_skins.get("ps", lit[i]);
     g_gear = gear_picture();
     g_touch_ready = true;
 }
@@ -693,10 +696,21 @@ public:
             for (const TouchAction& a : g_touch_actions)
                 if (name == a.name) places_[i] = &a;
         }
+        for (int side = 0; side < TOUCH_PLACES; side += 4)  // the cross and the place it covers (SettingsActivity.java, layout)
+            for (int row = 0; row < 4; ++row) {
+                if (!is_dpad(side + row)) continue;
+                const TouchAction* cross = places_[side + row];
+                places_[side + row] = nullptr;
+                row = std::min(row, 2);
+                places_[side + row] = cross;
+                places_[side + ++row] = nullptr;
+            }
         const std::string size = read_setting("touch_size");
         scale_ = size == "small" ? 0.75f : size == "large" ? 1.3f : 1.0f;
         const int opacity = std::atoi(read_setting("touch_opacity").c_str());
         alpha_ = opacity >= 10 && opacity <= 100 ? float(opacity) / 100.0f : 0.45f;
+        hidden_ = read_setting("touch_buttons") == "off";  // for who plays with a pad or a keyboard
+        if (hidden_) reveal_gear();
     }
     void resize(int w, int h) {
         w_ = w;
@@ -741,22 +755,34 @@ public:
         for (const Hold& h : holds_) held &= ~h.mask;
         holds_.clear();
         pressed_.clear();
+        std::fill(std::begin(direction_), std::end(direction_), 0);
         main_ = 0;
         tapping_ = false;
         mouse_down = 0;
     }
+    // With the buttons hidden, the gear has come or gone since the last picture.
+    bool stale() const { return g_touch_ready && gear_drawn_ != gear_shown(); }
     void draw(GlRenderer& gpu) {
         if (!g_touch_ready) return;
-        {
+        gear_drawn_ = gear_shown();
+        if (gear_drawn_) {
             float cx, cy, size;
             place(TOUCH_GEAR, cx, cy, size);
             gpu.overlay(g_gear, cx, cy, size * 0.55f, size * 0.55f, alpha_, w_, h_);
         }
+        if (hidden_) return;
         for (int i = 0; i < TOUCH_PLACES; ++i) {
             const TouchAction* a = places_[i];
             if (!a || !a->image) continue;
             float cx, cy, size;
             place(i, cx, cy, size);
+            if (is_dpad(i)) {
+                ImagePtr image = a->image;
+                for (int k = 0; k < 4; ++k)
+                    if (direction_[i] == 4096 << k && g_dpad_lit[k]) image = g_dpad_lit[k];
+                gpu.overlay(image, cx, cy, size, size, is_pressed(i) ? 1.0f : alpha_, w_, h_);
+                continue;
+            }
             const bool lit = a->mask ? is_pressed(i) : turbo.load();
             const float k = size * 0.72f / float(std::max(a->image->w, a->image->h));
             gpu.overlay(a->image, cx, cy, float(a->image->w) * k, float(a->image->h) * k, lit ? 1.0f : alpha_, w_, h_);
@@ -766,6 +792,9 @@ public:
 private:
     enum Mode { Undecided, Drag, Wheel, Done };
 
+    // Hidden buttons take the gear with them, but any touch brings it back for a moment: the settings stay within reach.
+    bool gear_shown() const { return !hidden_ || SDL_GetTicks() < gear_until_; }
+    void reveal_gear() { gear_until_ = SDL_GetTicks() + 3000; }
     void place(int i, float& cx, float& cy, float& size) const {
         const Viewport view = fitted_viewport(w_, h_);
         size = float(h_) / 5.5f * scale_;
@@ -773,7 +802,28 @@ private:
         const bool right = i >= 4 && i < TOUCH_PLACES;  // four places; the left has five, with the gear
         cx = right ? float(w_) - bar / 2 : bar / 2;
         cy = right ? float(h_) * (float(i - 4) + 0.5f) / 4.0f : float(h_) * (float(i == TOUCH_GEAR ? 4 : i) + 0.5f) / 5.0f;
-        size = std::min(size, float(h_) / (right ? 4.0f : 5.0f));
+        const float row = float(h_) / (right ? 4.0f : 5.0f);
+        size = std::min(size, row);
+        if (is_dpad(i)) {  // as wide as the bar lets it, in the middle of its two places
+            size = std::min({float(h_) / 5.5f * scale_ * 1.5f, bar, row * 2});
+            cy += row / 2;
+        }
+    }
+    bool is_dpad(int i) const { return i < TOUCH_PLACES && places_[i] && places_[i]->mask == TOUCH_DPAD; }
+    // The cross follows the finger, which may slide from one direction to another and out of the picture.
+    void steer(int i, float x, float y) {
+        float cx, cy, size;
+        place(i, cx, cy, size);
+        const float dx = x - cx, dy = y - cy;
+        int now = direction_[i];
+        if (std::max(std::abs(dx), std::abs(dy)) < size * 0.1f) now = 0;  // its centre
+        else if (std::abs(dx) > std::abs(dy) * 1.2f) now = dx > 0 ? 8192 : 32768;
+        else if (std::abs(dy) > std::abs(dx) * 1.2f || !now) now = dy > 0 ? 16384 : 4096;  // near a diagonal: as it was
+        if (now == direction_[i]) return;
+        if (direction_[i]) release(direction_[i]);
+        direction_[i] = now;
+        if (now) press(now);
+        mouse_mode = false;
     }
     bool is_pressed(int i) const {
         for (const auto& [finger, button] : pressed_)
@@ -781,13 +831,17 @@ private:
         return false;
     }
     void down(SDL_FingerID id, float x, float y) {
-        for (int i = 0; g_touch_ready && i < TOUCH_PLACES; ++i) {
+        const bool gear = gear_shown();  // before this touch: one that only brings the gear back does not press it
+        if (hidden_) reveal_gear();
+        for (int i = 0; g_touch_ready && !hidden_ && i < TOUCH_PLACES; ++i) {
             if (!places_[i]) continue;
             float cx, cy, size;
             place(i, cx, cy, size);
             if (std::abs(x - cx) > size / 2 || std::abs(y - cy) > size / 2) continue;
             pressed_.emplace_back(id, i);
-            if (places_[i]->mask) {
+            if (is_dpad(i)) {
+                steer(i, x, y);
+            } else if (places_[i]->mask) {
                 press(places_[i]->mask);
                 mouse_mode = false;
             } else {
@@ -795,7 +849,7 @@ private:
             }
             return;
         }
-        if (g_touch_ready) {
+        if (g_touch_ready && gear) {
             float cx, cy, size;
             place(TOUCH_GEAR, cx, cy, size);
             if (std::abs(x - cx) <= size / 2 && std::abs(y - cy) <= size / 2) {
@@ -820,6 +874,11 @@ private:
         mouse_mode = true;
     }
     void move(SDL_FingerID id, float x, float y) {
+        for (const auto& [finger, button] : pressed_)
+            if (finger == id) {
+                if (is_dpad(button)) steer(button, x, y);
+                return;
+            }
         if (id != main_ || !main_) return;
         if (mode_ == Undecided) {
             const float dx = std::abs(x - x0_), dy = std::abs(y - y0_);
@@ -844,6 +903,12 @@ private:
             if (it->first == id) {
                 const int i = it->second;
                 pressed_.erase(it);
+                if (is_dpad(i)) {
+                    if (is_pressed(i)) return;
+                    if (direction_[i]) release(direction_[i]);
+                    direction_[i] = 0;
+                    return;
+                }
                 if (places_[i] && places_[i]->mask && !is_pressed(i)) release(places_[i]->mask);
                 return;
             }
@@ -867,7 +932,10 @@ private:
     };
     std::vector<Hold> holds_;
     const TouchAction* places_[TOUCH_PLACES] = {};
+    int direction_[TOUCH_PLACES] = {};  // what each cross holds down, 0 for nothing
     float scale_ = 1.0f, alpha_ = 0.45f;
+    bool hidden_ = false, gear_drawn_ = false;
+    Uint64 gear_until_ = 0;
     int w_ = 1, h_ = 1;
     SDL_FingerID main_ = 0;
     Mode mode_ = Undecided;
@@ -1726,6 +1794,7 @@ int main(int argc, char** argv) {
         g_client_h = ph;
         touch.resize(pw, ph);
         touch.update();
+        if (Touch::wanted() && touch.stale()) redraw = true;
         if (settings_changed.exchange(false)) {
             apply_settings(*gpu, window);
             if (Touch::wanted()) touch.configure();

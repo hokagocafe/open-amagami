@@ -112,14 +112,12 @@ Findings of 2026-10-14 on the development laptop (4 cores, Ryzen 5 3450U, with a
 - Pictures named by a script's `load` are decoded on another thread ahead of use.
 - OS threads were the cause of random 50 to 140 ms stalls: handing the baton between fifty of them hit the system scheduler. Fibers removed that.
 
-## Building the Windows program (cross build from Linux, D-058)
+## Building the Windows program (D-067)
 
-With MinGW-w64 (`x86_64-w64-mingw32-g++`, or `i686-` for 32-bit):
+With MinGW-w64, on Windows or on Linux: `sh tools/build.sh win-x64`.
 
-```sh
-cmake -S port -B build/win-x64 -DCMAKE_TOOLCHAIN_FILE=$PWD/port/cmake/mingw-x64.cmake -DCMAKE_BUILD_TYPE=Release
-cmake --build build/win-x64 -j$(nproc)
-```
+- **On Windows**, from Git Bash or MSYS2, with MSYS2's UCRT64 `gcc`, `cmake` and `ninja` in `PATH`. It is a plain native build.
+- **On Linux** it is a cross build (`x86_64-w64-mingw32-g++`, or `i686-` for 32-bit) through `port/cmake/mingw-x64.cmake`. The release workflow builds this way.
 
 This gives `amagami.exe` (the window), `amagami_vm.exe` (the command line machine, with `--shot`) and `SDL3.dll` beside them. The C and C++ runtimes are linked in (D-027); the program imports the Universal CRT, part of Windows 10 and 11. The SDL3 MinGW package is downloaded once and checked against a fixed hash. The libraries MSVC took from `#pragma comment` (`winmm`, `imm32`) are named in CMakeLists.txt.
 
@@ -142,7 +140,7 @@ The MSVC path (`build/win-x86` with the Visual Studio tools, the SDL3 VC package
 ## Building and running
 
 ```sh
-tools/build.sh linux        # or: cmake -S port -B build/linux -DCMAKE_BUILD_TYPE=Release && cmake --build build/linux -j$(nproc)
+sh tools/build.sh [linux|win-x64]      # on Windows, linux builds in WSL
 <build>/amagami_vm --root . --steps 12000000 [--press TICK:MASK[:FRAMES]]... [--log FILE] [--shot TICK:FILE.png]...
 ```
 
@@ -151,7 +149,7 @@ tools/build.sh linux        # or: cmake -S port -B build/linux -DCMAKE_BUILD_TYP
 ## Checking against the reference
 
 ```sh
-python3 tools/compare_vm.py --exe build/linux/amagami_vm -- --steps 12000000
+python tools/compare_vm.py --exe <build>/amagami_vm -- --steps 12000000
 ```
 
 It runs both machines with the same arguments and compares the stop line, the error and every printed line byte for byte. (`MSYS_NO_PATHCONV` is needed only under Git Bash, which otherwise rewrites the `/home/…` path.)
@@ -183,7 +181,7 @@ Since F4-10 the memory card is real (see [save.md](save.md)) and the reference s
 |---|---|
 | Integers are 64-bit. The engine tags them in a word (`(n << 1) | 1`), so they are 31-bit and wrap | Scanned 2026-10-27: no script relies on it (two exceptions: the mahjong generator's stream, bit 30 of the flag masks); technical/testing.md |
 | Floats are doubles; the engine uses 32-bit floats | Scanned 2026-10-27: no divergence found at the `toInteger()` sites or the float comparisons; run evidence pending; technical/testing.md |
-| `Number.rnd` is a fixed linear congruential generator | The engine's generator (`0x168F40`) is not modelled |
+| `Number.rnd` | Since 2026-12-25 the eboot's own generator (`0x81068876`); fidelity.md, "The language's natives" |
 | Values are reference counted; reference cycles leak | Fine for a boot; to be replaced before long sessions |
 | The renderer is a CPU loop that writes PNG files (stored deflate blocks, no compression) | Placeholder: the window and the frame pacing come with the SDL front end (F4-5) |
 | `String.hashCode` is FNV-1a here and salted in the reference | Not observable so far |
@@ -520,11 +518,12 @@ Confirmed: boots and plays sound on Linux (radeonsi); the Windows build boots un
 
 ## Android (preview, since v0.4.2)
 
-`sh tools/android.sh` builds the package without Gradle: CMake with the NDK (r28c), then aapt2, javac, d8 and apksigner. It is `arm64-v8a` only, for Android 8 and later, with SDL's official 3.4.18 `.aar` and OpenGL ES 3.0. `sh tools/android.sh vm` builds the machine alone.
+`sh tools/android.sh` builds the package without Gradle: CMake with the NDK (r28c), then aapt2, javac, d8 and apksigner. It runs on Linux and on Windows (Git Bash or MSYS2; confirmed 2027-01-01). It is `arm64-v8a` only, for Android 8 and later, with SDL's official 3.4.18 `.aar` and OpenGL ES 3.0. `sh tools/android.sh vm` builds the machine alone.
 
 - **Coroutines:** Android's C library has no `swapcontext`, so `vm.cpp` switches stacks with a few lines of AArch64 assembly. Eight replays give the same pictures, script output and sound on a phone and on Linux (confirmed on one phone, Exynos, Android 16).
 - **Renderer:** the same shaders with an ES header chosen at start. `AMG_GL_ES=1` with `AMG_GL_COMPARE` tests that path on a computer.
 - **Launcher:** `port/android/java`. `SetupActivity` copies the player's game into the app's folder (the engine opens files by path, which a folder chosen through the system does not give) and carries the saves in and out as a zip. `GameActivity` is SDL's, in a process of its own. `SettingsActivity` writes the same `config.ini` the program reads.
-- **Touch** (class `Touch` in `sdl_main.cpp`): a tap is a click, a second finger a right click, a vertical drag the wheel. Eight buttons beside the picture can be chosen; the gear opens the settings.
+- **Identifier:** `com.hokagocafe.amagami` since D-068; `SetupActivity` shows how to bring the saves while v0.4.2 (`com.hokagocafe.openamagami`) is installed.
+- **Touch** (class `Touch` in `sdl_main.cpp`): a tap is a click, a second finger a right click, a vertical drag the wheel. Eight buttons beside the picture can be chosen; the gear opens the settings. `touch_buttons=off` (Settings, "Buttons on the screen") hides them all for who plays with a pad or a keyboard: the gear then shows for 3 s after any touch, and a touch that only brings it back does not press it.
 - **Background:** the machine and the sound stop, and go on where they were.
 - Not there: the text window, the updater, and adding the English patch to a Japanese copy.

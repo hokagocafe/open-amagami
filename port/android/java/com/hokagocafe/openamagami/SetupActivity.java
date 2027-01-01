@@ -66,6 +66,7 @@ public class SetupActivity extends Activity {
     private ImageView icon;
     private Bitmap gameIcon;
     private TextView pin, play, choose, cancel, settings, dataTitle, export, restore, again;
+    private EarlierVersion earlier;
 
     private File data() {
         return getExternalFilesDir(null);
@@ -110,6 +111,8 @@ public class SetupActivity extends Activity {
         status.setGravity(Gravity.CENTER);
         status.setLineSpacing(0, 1.15f);
         column.addView(status, Ui.wide(this, 8));
+        earlier = new EarlierVersion(this);
+        column.addView(earlier, Ui.wide(this, 0));
         bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         column.addView(bar, Ui.wide(this, 16));
         play = Ui.button(this, R.string.play, true, v -> startActivity(new Intent(this, GameActivity.class)));
@@ -157,6 +160,7 @@ public class SetupActivity extends Activity {
         else if (gameIcon == null) gameIcon = GameIcon.load(this);
         if (gameIcon != null) icon.setImageBitmap(gameIcon);
         else icon.setImageResource(R.mipmap.icon);
+        earlier.refresh(working);
         pin.setVisibility(gameIcon != null && !working && GameIcon.canPin(this) ? View.VISIBLE : View.GONE);
         play.setVisibility(ready && !working ? View.VISIBLE : View.GONE);
         choose.setVisibility(!ready && !working ? View.VISIBLE : View.GONE);

@@ -3,6 +3,8 @@
     <string name="app_name">Open Amagami</string>
     <string name="welcome">This app needs your own copy of the game: the PS Vita version of Amagami ebKore+ (PCSG00291), already decrypted. Put its folder on this phone (inside Download, for example: Android does not let you choose Download itself), then choose it. The app makes its own copy (about 3 GB); afterwards you can delete yours.</string>
     <string name="ready">The game is ready. Saves are kept in the app: export them before uninstalling it.</string>
+    <string name="moving">The earlier version (v0.4.2) is still on this phone, with your saves in it. This one is a separate app. To bring them over:\n\n1. In the earlier version, press Export saves.\n2. Here, press Import saves and choose that file.\n3. Here, choose the game folder again. Start the game and check that your saves are in the Load list.\n4. Only then uninstall the earlier version: that deletes the saves in it.</string>
+    <string name="open_earlier">Open the earlier version</string>
     <string name="play">Start game</string>
     <string name="choose">Choose the game folder</string>
     <string name="choose_again">Import the game again</string>
@@ -22,6 +24,8 @@
     <string name="data">Saves and game files</string>
     <string name="touch_buttons">Touch buttons</string>
     <string name="touch_help">Touch a place at the sides to choose its button. In the game, the gear opens this screen.</string>
+    <string name="touch_show">Buttons on the screen</string>
+    <string name="touch_hidden_help">Hidden, for playing with a gamepad or a keyboard. Touching the picture still works, and any touch shows the gear for a moment, which opens this screen.</string>
     <string name="touch_pick">Button for this place</string>
     <string name="touch_size">Size</string>
     <string name="touch_opacity">Opacity</string>
@@ -35,6 +39,10 @@
     <string name="game">Game</string>
     <string name="ffspeed">Fast forward speed</string>
     <string name="splash">Splash screen</string>
+    <string-array name="shown_hidden">
+        <item>Shown</item>
+        <item>Hidden</item>
+    </string-array>
     <string-array name="sizes">
         <item>Small</item>
         <item>Normal</item>
@@ -83,10 +91,7 @@
         <item>R2</item>
         <item>Start</item>
         <item>Select (help)</item>
-        <item>D-pad up</item>
-        <item>D-pad down</item>
-        <item>D-pad left</item>
-        <item>D-pad right</item>
+        <item>D-pad (takes two places)</item>
     </string-array>
     <string name="pin">Game icon on the home screen</string>
     <string name="back_to_game">Back to the game</string>

@@ -83,10 +83,22 @@ does on yours, with the model and the Android version.
 3. In the app press **Choose the game folder**. It makes its own copy (about 3 GB); you can delete yours afterwards.
 4. Press **Start game**. The app can also put a shortcut with the game's icon on the home screen.
 
-A tap chooses and advances the text; two fingers, or Android's Back, go back. The gear beside the picture opens the settings, where you
-choose which buttons stand at the sides, their size and their opacity.
+A tap chooses and advances the text; two fingers, or Android's Back, go back. There is a d-pad at the side too: slide your finger on it to change direction. The gear beside the picture opens the settings, where you
+choose which buttons stand at the sides, their size and their opacity. If you play with a gamepad or a keyboard you can hide them all there
+(**Buttons on the screen**); touching the screen then shows the gear for a moment.
 
 **Uninstalling the app deletes your saves**: use **Export saves** first. To update, install the new `.apk` over the old one.
+
+### Coming from v0.4.2
+
+The app's signing key was lost, so a newer package cannot update v0.4.2: it is a separate app, installed beside it. Nothing is deleted,
+but the saves have to be carried over once. The new app shows these steps while the earlier one is installed.
+
+1. Install the new package. It appears as a second *Open Amagami*; leave the earlier one where it is.
+2. In the earlier app, press **Export saves**.
+3. In the new app, press **Import saves** and choose that file, then **Choose the game folder** again (about 3 GB more while both are installed).
+4. Start the game in the new app and check that your saves are in the Load list.
+5. Only then uninstall the earlier app. **Uninstalling it first deletes your saves.**
 
 ## Playing in English
 

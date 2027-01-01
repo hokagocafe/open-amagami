@@ -3,6 +3,8 @@
     <string name="app_name">Open Amagami</string>
     <string name="welcome">このアプリにはご自身のゲームデータ(PS Vita版「アマガミ エビコレ+」PCSG00291、復号済み)が必要です。フォルダーを端末に置いて(例: Downloadの中。Download自体は選べません)選んでください。アプリ内に約3GBコピーします。</string>
     <string name="ready">準備ができました。セーブデータはアプリ内にあります。アンインストールの前に書き出してください。</string>
+    <string name="moving">以前のバージョン（v0.4.2）とそのセーブデータがこの端末に残っています。このアプリは別のアプリです。移すには：\n\n1. 以前のバージョンで「セーブデータを書き出す」を押します。\n2. ここで「セーブデータを取り込む」を押し、そのファイルを選びます。\n3. ここでゲームのフォルダーを選び直し、ゲームでセーブデータを確認します。\n4. 確認してから、以前のバージョンを削除します。中のセーブデータも消えます。</string>
+    <string name="open_earlier">以前のバージョンを開く</string>
     <string name="play">ゲームを始める</string>
     <string name="choose">ゲームのフォルダーを選ぶ</string>
     <string name="choose_again">ゲームをもう一度取り込む</string>
@@ -22,6 +24,8 @@
     <string name="data">セーブデータとゲーム</string>
     <string name="touch_buttons">タッチボタン</string>
     <string name="touch_help">左右の場所をタッチしてボタンを選びます。ゲーム中は歯車でこの画面を開けます。</string>
+    <string name="touch_show">画面のボタン</string>
+    <string name="touch_hidden_help">コントローラー用に隠します。タッチすると歯車が少し出ます。</string>
     <string name="touch_pick">この場所のボタン</string>
     <string name="touch_size">大きさ</string>
     <string name="touch_opacity">不透明度</string>
@@ -35,6 +39,10 @@
     <string name="game">ゲーム</string>
     <string name="ffspeed">早送りの速さ</string>
     <string name="splash">起動ロゴ</string>
+    <string-array name="shown_hidden">
+        <item>表示</item>
+        <item>非表示</item>
+    </string-array>
     <string-array name="sizes">
         <item>小</item>
         <item>標準</item>
@@ -83,10 +91,7 @@
         <item>R2</item>
         <item>START</item>
         <item>SELECT (ヘルプ)</item>
-        <item>十字キー 上</item>
-        <item>十字キー 下</item>
-        <item>十字キー 左</item>
-        <item>十字キー 右</item>
+        <item>十字キー（2か所分）</item>
     </string-array>
     <string name="pin">ゲームのアイコンをホーム画面に追加</string>
     <string name="back_to_game">ゲームに戻る</string>

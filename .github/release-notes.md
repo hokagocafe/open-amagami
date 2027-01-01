@@ -6,10 +6,23 @@
 
 All are in *Assets* below. You need **your own copy** of *Amagami ebKore+* for PS Vita (`PCSG00291`), decrypted: the game's folder or a Vita3K install, Japanese or with the English fan translation v1.1. Nothing of the game is in these downloads.
 
-## What's new in v0.4.2
+## Android: if you have v0.4.2
 
-- **Android, as a preview.** The game runs on 64-bit phones with Android 8 or newer, with touch controls you can arrange. It has been tried on a single phone so far, so please [tell us](https://github.com/hokagocafe/open-amagami/issues) how it does on yours. Steps are in the [README](https://github.com/hokagocafe/open-amagami#android).
-- **Closer to the Vita.** Snow, light, blushing, sweat and picture transitions follow the original program's own steps in more cases, and the day map's small dots stand where they should.
+**Do not uninstall it yet.** Its signing key was lost, so this package cannot update it and installs as a separate app. Carry your saves over once:
+
+1. Install the new package. It appears as a second *Open Amagami*; leave the earlier one where it is.
+2. In the earlier app, press **Export saves**.
+3. In the new app, press **Import saves** and choose that file, then **Choose the game folder** again (about 3 GB more while both are installed).
+4. Start the game in the new app and check that your saves are in the Load list.
+5. Only then uninstall the earlier app. **Uninstalling it first deletes your saves.**
+
+## What's new in v0.4.3
+
+- **Android: hide the buttons.** If you play with a gamepad or a keyboard, Settings > *Buttons on the screen* takes them all away. Touching the screen brings the gear back for a moment, so the settings are always within reach.
+- **Android: one d-pad**, on the screen from the start, in place of Start and R1. Slide your finger on it to change direction. Start and R1 can be put back in Settings.
+- **Chance works as on the Vita.** Random numbers now come from the original game's own generator; before, some choices between two things simply took turns.
+
+New in v0.4.2: the Android preview. It has been tried on a single phone so far, so please [tell us](https://github.com/hokagocafe/open-amagami/issues) how it does on yours. Steps are in the [README](https://github.com/hokagocafe/open-amagami#android).
 
 Since v0.4.1, Linux keeps everything in `portable-data` beside the program. If you ran v0.4.0, the first start copies your data over.
 

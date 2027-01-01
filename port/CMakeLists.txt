@@ -126,7 +126,7 @@ if(WIN32)
     set(AMG_SDL_LIB "${AMG_SDL}/lib/${AMG_ARCH}/SDL3.lib")
     set(AMG_SDL_DLL "${AMG_SDL}/lib/${AMG_ARCH}/SDL3.dll")
   else()
-    # MinGW cross build from Linux (cmake/mingw-*.cmake): the official MinGW development package, same release and checks.
+    # MinGW, on Windows or cross-built on Linux (cmake/mingw-*.cmake): the official MinGW development package, same release and checks.
     if(AMG_ARCH STREQUAL "x64")
       set(AMG_SDL_TRIPLE x86_64-w64-mingw32)
     else()

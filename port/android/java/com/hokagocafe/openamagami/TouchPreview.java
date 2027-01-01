@@ -34,7 +34,7 @@ class TouchPreview extends View {
         for (int i = 0; i < 8; ++i) {
             actions[i] = chosen[i];
             pictures[i] = null;
-            final String file = SettingsActivity.picture(chosen[i]);
+            final String file = chosen[i] == null ? null : SettingsActivity.picture(chosen[i]);
             if (file == null) continue;
             try (InputStream in = activity.getAssets().open("skins/ps/" + file + ".png")) {
                 pictures[i] = BitmapFactory.decodeStream(in);
@@ -72,7 +72,10 @@ class TouchPreview extends View {
         paint.setTextSize(h / 8);
         canvas.drawText("\u2699\uFE0E", bar / 2, h * 0.9f + h / 24, paint);
         for (int i = 0; i < 8; ++i) {
-            final float cx = i >= 4 ? w - bar / 2 : bar / 2, cy = h * (i % 4 + 0.5f) / rows(i / 4), size = Math.min(h / 5.5f * scale, h / rows(i / 4)) * 0.72f;
+            if (actions[i] == null) continue;  // under the cross
+            final boolean cross = "dpad".equals(actions[i]);
+            final float cx = i >= 4 ? w - bar / 2 : bar / 2, cy = h * (i % 4 + (cross ? 1 : 0.5f)) / rows(i / 4), one = h / 5.5f * scale;
+            final float size = cross ? Math.min(Math.min(one * 1.5f, Math.max(bar, one)), 2 * h / rows(i / 4)) : Math.min(one, h / rows(i / 4)) * 0.72f;
             if (pictures[i] != null) {
                 final float k = size / Math.max(pictures[i].getWidth(), pictures[i].getHeight());
                 final float dx = pictures[i].getWidth() * k / 2, dy = pictures[i].getHeight() * k / 2;
@@ -101,7 +104,7 @@ class TouchPreview extends View {
         if (e.getAction() == MotionEvent.ACTION_UP && side(e.getX()) >= 0) {
             performClick();
             final int side = side(e.getX()), row = (int) Math.max(0, e.getY() * rows(side) / getHeight());
-            if (row < 4) pick.accept(side * 4 + row);
+            if (row < 4) pick.accept(side * 4 + row - (actions[side * 4 + row] == null ? 1 : 0));
         }
         return true;
     }

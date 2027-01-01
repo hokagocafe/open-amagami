@@ -29,20 +29,6 @@ namespace amg {
 
 namespace {
 
-std::string py_repr(double d) {
-    if (std::isnan(d)) return "nan";
-    if (std::isinf(d)) return d < 0 ? "-inf" : "inf";
-    char buf[40];
-    for (int prec = 1; prec <= 17; ++prec) {
-        std::snprintf(buf, sizeof buf, "%.*g", prec, d);
-        if (std::strtod(buf, nullptr) == d) break;
-    }
-    std::string s = buf;
-    // Python writes 1e+16 as 1e+16 and 100000.0 as 100000.0; %g agrees except for the trailing ".0".
-    if (s.find_first_of(".en") == std::string::npos) s += ".0";
-    return s;
-}
-
 StrObj* as_str(const Value& v) { return static_cast<StrObj*>(v.p.get()); }
 ArrObj* as_arr(const Value& v) { return static_cast<ArrObj*>(v.p.get()); }
 ObjObj* as_obj(const Value& v) { return static_cast<ObjObj*>(v.p.get()); }
@@ -154,7 +140,11 @@ std::string text_of(VM& vm, Thread& th, const Value& v) {
         case Tag::True: return "true";
         case Tag::False: return "false";
         case Tag::Int: return std::to_string(v.i);
-        case Tag::Float: return py_repr(v.f);
+        case Tag::Float: {  // FIDELITY: read 0x81069544: "%f" of the 32-bit value
+            char buf[64];
+            std::snprintf(buf, sizeof buf, "%f", double(float(v.f)));
+            return buf;
+        }
         case Tag::Sym: return as_sym(v)->name;
         case Tag::Class: return as_cls(v)->name;
         case Tag::Arr: {
@@ -411,8 +401,9 @@ void install_natives(VM& vm) {
     }, true);
     reg("String", "new", 1, NATIVE {
         UNUSED;
-        if (a[0].tag == Tag::Int) return vm.make_str(std::string(size_t(std::max<int64_t>(0, a[0].i)), ' '));
-        return vm.make_str(a[0].tag == Tag::Str ? as_str(a[0])->b : text_of(vm, th, a[0]));
+        // FIDELITY: read 0x8106C0AE: the argument is the room to reserve; the new string is empty.
+        if (a[0].tag != Tag::Int) vm.raise("String:new argument was not Integer");
+        return vm.make_str("");
     }, true);
     reg("String", "clone", 0, NATIVE {
         UNUSED;
@@ -543,9 +534,13 @@ void install_natives(VM& vm) {
             } else {
                 for (unsigned char c : as_str(a[1])->b) src.push_back(Value::integer(c));
             }
+            // FIDELITY: read 0x8106761C (ByteArray): the receiver keeps its size, what does not fit is dropped, and a
+            // position at or past its end raises. Array's own (0x8106706A) reads the source from the position's word
+            // instead of the argument, a bug no script reaches; the port copies the argument there too.
+            if (a[0].tag != Tag::Int || a[0].i < 0 || a[0].i >= int64_t(dst.size()))
+                vm.raise("array index out of range", "ArrayIndexOutOfBoundsException");
             size_t pos = size_t(a[0].i);
-            if (dst.size() < pos + src.size()) dst.resize(pos + src.size());
-            for (size_t i = 0; i < src.size(); ++i) dst[pos + i] = src[i];
+            for (size_t i = 0; i < src.size() && pos + i < dst.size(); ++i) dst[pos + i] = src[i];
             return r;
         });
         reg(name, "equals", 1, NATIVE {
@@ -555,8 +550,7 @@ void install_natives(VM& vm) {
             auto& y = as_arr(r)->items;
             if (x.size() != y.size()) return Value::boolean(false);
             for (size_t i = 0; i < x.size(); ++i)
-                if (!same(x[i], y[i]) && !(x[i].tag == Tag::Str && y[i].tag == Tag::Str && as_str(x[i])->b == as_str(y[i])->b))
-                    return Value::boolean(false);
+                if (!same(x[i], y[i])) return Value::boolean(false);  // FIDELITY: read 0x81066F8A: the words, so strings by identity
             return Value::boolean(true);
         });
         reg(name, "copyFrom", 1, NATIVE {
@@ -704,12 +698,31 @@ void install_natives(VM& vm) {
     reg("Float", "initialize", 1, initialize);
     reg("Integer", "initialize", 1, initialize);
 
-    // AMG_SEED starts the sequence elsewhere (tests: another mahjong deal); the default keeps runs reproducible.
-    static int64_t seed = std::getenv("AMG_SEED") ? std::atoll(std::getenv("AMG_SEED")) : 12345;
+    // FIDELITY: read 0x81068876: three 16-bit words (0x810F66EC, EE, F0), zero at the start and with no other direct reference,
+    // so the engine's sequence is the same at every boot; the main menu draws one number a frame while it waits
+    // (MainMenu.scfs), which is what makes games differ. The answer is the top half of n * state, in 32 bits.
+    // AMG_SEED=n starts 1,009 * n draws later (tests: another mahjong deal).
+    struct Rnd {
+        uint16_t a = 0, b = 0, c = 0;
+        uint32_t next() {
+            const uint16_t a0 = a, b0 = b, c0 = c;
+            a = uint16_t((((a0 ^ c0) & 2) ? 0x8000 : 0) | a0 >> 1);
+            b = uint16_t(((c0 & 1) ? 0x8000 : 0) | b0 >> 1);
+            const uint32_t t = uint32_t(a) + 0x47;
+            c = uint16_t((((t >> 2) & 0x3FFF) ^ (((a0 & 1) ? 0x8000u : 0u) | c0 >> 1)) + b + ((t & 2) ? 1 : 0));
+            return c;
+        }
+    };
+    static Rnd rnd = [] {
+        Rnd g;
+        if (const char* e = std::getenv("AMG_SEED"))
+            for (long long n = std::atoll(e) % 10000 * 1009; n > 0; --n) g.next();
+        return g;
+    }();
     reg("Number", "rnd", 1, NATIVE {
         UNUSED;
-        seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF;
-        return Value::integer(a[0].tag == Tag::Int && a[0].i > 0 ? seed % a[0].i : 0);
+        const uint32_t n = a[0].tag == Tag::Int ? uint32_t(a[0].i) : 0;
+        return Value::integer((n * rnd.next()) >> 16);
     }, true);
 
     // --- Booleans ------------------------------------------------------------------------------
@@ -779,7 +792,9 @@ void install_natives(VM& vm) {
     math1("acos", std::acos); math1("atan", std::atan); math1("sqrt", std::sqrt);
     reg("Math", "abs", 1, NATIVE {
         UNUSED;
-        return a[0].tag == Tag::Int ? Value::integer(a[0].i < 0 ? -a[0].i : a[0].i) : Value::real(std::fabs(a[0].f));
+        // FIDELITY: read 0x8106F598: only an Integer is taken, and the answer is a Float.
+        if (a[0].tag != Tag::Int) vm.raise("sqrt:arg is not Number");
+        return Value::real(std::fabs(double(a[0].i)));
     }, true);
 
     auto print = NATIVE {
@@ -1044,7 +1059,7 @@ void install_natives(VM& vm) {
     reg("Thread", "isHalt", 0, NATIVE {
         UNUSED;
         Thread* t = as_obj(r)->thread;
-        return Value::boolean(t && t->done);
+        return Value::boolean(!t || t->done);  // FIDELITY: read 0x8106D556: no machine left, or its flags are 0
     });
 
     // Debug aid (AMG_SKIP_PROLOGUE, or --skip-prologue in the window): the prologue scene runs in the
